@@ -1,0 +1,49 @@
+[
+  {
+    "pluginId": "40018", "alertRef": "40018", "alert": "SQL Injection - SQLite", "name": "SQL Injection - SQLite",
+    "riskcode": "3", "risk": "High", "confidencecode": "2", "confidence": "Medium",
+    "url": "http://juice-shop:3000/rest/products/search?q=%27%28", "param": "q", "method": "GET",
+    "evidence": "SQLITE_ERROR: near \"(\": syntax error", "cweid": "89", "wascid": "19",
+    "tags": { "OWASP_2025_A05": "https://owasp.org/Top10/2025/A05_2025-Injection/", "OWASP_2021_A03": "", "CWE-89": "" },
+    "description": "Es posible una inyección SQL.", "solution": "Use consultas parametrizadas."
+  },
+  {
+    "pluginId": "40018", "alert": "SQL Injection - SQLite", "riskcode": "3", "confidencecode": "2",
+    "url": "http://juice-shop:3000/rest/products/search?q=%27%28", "param": "q", "method": "GET",
+    "evidence": "SQLITE_ERROR", "cweid": "89", "tags": { "OWASP_2025_A05": "" },
+    "description": "Repetida (mismo plugin, URL y parámetro).", "solution": "Use consultas parametrizadas."
+  },
+  {
+    "pluginId": "40012", "alert": "Cross Site Scripting (Reflected)", "riskcode": "3", "confidencecode": "3",
+    "url": "http://juice-shop:3000/rest/track-order/1", "param": "id", "method": "GET",
+    "evidence": "<iframe src=\"javascript:alert(1)\">", "cweid": "79",
+    "tags": { "OWASP_2021_A03": "" },
+    "description": "XSS reflejado.", "solution": ""
+  },
+  {
+    "pluginId": "10038", "alert": "Content Security Policy (CSP) Header Not Set", "riskcode": "2", "confidencecode": "3",
+    "url": "http://juice-shop:3000/", "param": "", "method": "GET", "cweid": "693", "tags": {},
+    "description": "No se definió CSP.", "solution": "Configure la cabecera Content-Security-Policy."
+  },
+  {
+    "pluginId": "10038", "alert": "Content Security Policy (CSP) Header Not Set", "riskcode": "2", "confidencecode": "3",
+    "url": "http://juice-shop:3000/ftp", "param": "", "method": "GET", "cweid": "693", "tags": {},
+    "description": "No se definió CSP.", "solution": "Configure la cabecera Content-Security-Policy."
+  },
+  {
+    "pluginId": "10021", "alert": "X-Content-Type-Options Header Missing", "risk": "Low", "confidence": "Medium",
+    "url": "http://juice-shop:3000/main.js", "param": "x-content-type-options", "method": "GET", "cweid": "693",
+    "description": "Falta la cabecera.", "solution": "Agregue X-Content-Type-Options: nosniff."
+  },
+  {
+    "pluginId": "10027", "alert": "Information Disclosure - Suspicious Comments", "riskcode": "0", "confidencecode": "1",
+    "url": "http://juice-shop:3000/vendor.js", "param": "", "method": "GET", "cweid": "0", "tags": {},
+    "description": "Comentarios sospechosos.", "solution": ""
+  },
+  {
+    "pluginId": "90022", "alert": "Application Error Disclosure", "riskcode": "2", "confidencecode": "0",
+    "confidence": "False Positive",
+    "url": "http://juice-shop:3000/api", "param": "", "method": "GET", "cweid": "200", "tags": {},
+    "description": "Marcada como falso positivo en ZAP.", "solution": "x"
+  }
+]

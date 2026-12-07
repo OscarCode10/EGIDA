@@ -1,0 +1,164 @@
+using Egida.Application.Abstracciones;
+using Egida.Application.Alertas;
+using Egida.Application.AnalisisIA;
+using Egida.Application.Escaneos;
+using Egida.Domain.Escaneos;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Egida.Application.Tests.Escaneos;
+
+/// <summary>T049: caso de uso EjecutarEscaneo con escáner falso (FR-013, FR-016, FR-017).</summary>
+public class EjecutarEscaneoTests
+{
+    private readonly DbPrueba _db = DbPrueba.Nueva();
+    private readonly RelojFijo _reloj = new();
+    private readonly ListaBlancaFija _lista = new();
+    private readonly EventosEnMemoria _eventos = new();
+    private readonly EscanerFalso _escaner = new();
+    private readonly IAFalsa _ia = new();
+    private readonly OpcionesEscaneo _opciones = new();
+
+    private EjecutorEscaneos Ejecutor() => new(_db, _lista, _escaner,
+        new ServicioAnalisisIA(_db, _ia, _eventos, _reloj, NullLogger<ServicioAnalisisIA>.Instance),
+        new GeneradorAlertas(_db, _reloj), _eventos, _reloj, Options.Create(_opciones),
+        NullLogger<EjecutorEscaneos>.Instance);
+
+    private Escaneo Preparar(EstadoEscaneo estado = EstadoEscaneo.EnCurso)
+    {
+        var u = Semilla.CrearUsuario(_db);
+        var activo = Semilla.CrearActivo(_db, u.Id);
+        return Semilla.CrearEscaneo(_db, activo.Id, u.Id, estado);
+    }
+
+    private List<string> EstadosPublicados() => _eventos.Publicados
+        .Where(p => p.Tipo == TiposEvento.EscaneoActualizado)
+        .Select(p => (string)p.Datos.GetType().GetProperty("estado")!.GetValue(p.Datos)!)
+        .ToList();
+
+    [Fact]
+    public async Task Objetivo_que_salio_de_la_lista_blanca_falla_sin_llamar_al_escaner()
+    {
+        var escaneo = Preparar();
+        _lista.Lista.Clear();
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Fallido, escaneo.Estado);
+        Assert.Equal(MotivosFallo.ObjetivoNoAutorizado, escaneo.MotivoFallo);
+        Assert.Equal(0, _escaner.Llamadas);
+        Assert.Equal("Fallido", EstadosPublicados().Last());
+    }
+
+    [Fact]
+    public async Task Error_del_escaner_falla_con_objetivo_no_disponible()
+    {
+        var escaneo = Preparar();
+        _escaner.Comportamiento = _ => throw new HttpRequestException("conexión rechazada");
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Fallido, escaneo.Estado);
+        Assert.StartsWith(MotivosFallo.ObjetivoNoDisponible, escaneo.MotivoFallo);
+        Assert.Equal(1, _escaner.Llamadas);
+        Assert.Empty(await _db.Hallazgos.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Superar_el_tiempo_maximo_falla_con_tiempo_excedido()
+    {
+        var escaneo = Preparar();
+        _opciones.TiempoMaximoMinutos = 0; // se cancela de inmediato
+        _escaner.Comportamiento = async ct =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        };
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Fallido, escaneo.Estado);
+        Assert.Equal(MotivosFallo.TiempoExcedido, escaneo.MotivoFallo);
+    }
+
+    [Fact]
+    public void Tiempo_maximo_por_defecto_es_15_minutos() => Assert.Equal(15, new OpcionesEscaneo().TiempoMaximoMinutos);
+
+    [Fact]
+    public async Task Exito_termina_con_hallazgos_analizados_y_publica_cada_transicion()
+    {
+        var escaneo = Preparar(EstadoEscaneo.Pendiente);
+        _escaner.Comportamiento = _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>(
+            [Semilla.Datos(Severidad.Alta), Semilla.Datos(Severidad.Media), Semilla.Datos(Severidad.Baja)]);
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Terminado, escaneo.Estado);
+        Assert.Equal(3, escaneo.TotalHallazgos);
+        Assert.NotNull(escaneo.IniciadoEn);
+        var hallazgos = await _db.Hallazgos.ToListAsync();
+        Assert.Equal(3, hallazgos.Count);
+        Assert.All(hallazgos, h => Assert.Equal(EstadoAnalisisIA.Analizado, h.EstadoIA));
+        Assert.Equal(new[] { "EnCurso", "Terminado" }, EstadosPublicados());
+        Assert.Contains(_eventos.Publicados, p => p.Tipo == TiposEvento.HallazgosAnalizados);
+        Assert.Contains(_eventos.Publicados, p => p.Tipo == TiposEvento.AlertaCreada);
+        Assert.Single(await _db.Alertas.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Hallazgo_incompleto_se_descarta_sin_fallar_el_escaneo()
+    {
+        var escaneo = Preparar();
+        var incompleto = Semilla.Datos(Severidad.Media) with { Severidad = null };
+        _escaner.Comportamiento = _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>([Semilla.Datos(Severidad.Media), incompleto]);
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Terminado, escaneo.Estado);
+        Assert.Equal(1, escaneo.TotalHallazgos);
+        Assert.Empty(await _db.Alertas.ToListAsync());
+        Assert.DoesNotContain(_eventos.Publicados, p => p.Tipo == TiposEvento.AlertaCreada);
+    }
+
+    [Fact]
+    public async Task IA_caida_deja_hallazgos_pendientes_y_el_escaneo_igual_terminado()
+    {
+        var escaneo = Preparar();
+        _ia.Disponible = false;
+        _escaner.Comportamiento = _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>([Semilla.Datos(Severidad.Alta)]);
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Terminado, escaneo.Estado);
+        var h = await _db.Hallazgos.SingleAsync();
+        Assert.Equal(EstadoAnalisisIA.Pendiente, h.EstadoIA);
+        Assert.Equal(1, h.IntentosIA);
+        // La alerta se genera igual (la IA no bloquea FR-027).
+        Assert.Single(await _db.Alertas.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Excepcion_de_la_IA_no_falla_el_escaneo()
+    {
+        var escaneo = Preparar();
+        _escaner.Comportamiento = _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>([Semilla.Datos(Severidad.Baja)]);
+        var ejecutor = new EjecutorEscaneos(_db, _lista, _escaner,
+            new ServicioAnalisisIA(_db, new IAQueLanza(), _eventos, _reloj, NullLogger<ServicioAnalisisIA>.Instance),
+            new GeneradorAlertas(_db, _reloj), _eventos, _reloj, Options.Create(_opciones),
+            NullLogger<EjecutorEscaneos>.Instance);
+
+        await ejecutor.EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Terminado, escaneo.Estado);
+        Assert.Equal(EstadoAnalisisIA.Pendiente, (await _db.Hallazgos.SingleAsync()).EstadoIA);
+    }
+
+    private sealed class IAQueLanza : IAnalizadorIA
+    {
+        public Task<RespuestaIA?> AnalizarAsync(Guid escaneoId, IReadOnlyList<Hallazgo> hallazgos, CancellationToken ct) =>
+            throw new HttpRequestException("IA caída");
+
+        public Task<bool> DisponibleAsync(CancellationToken ct) => Task.FromResult(false);
+    }
+}

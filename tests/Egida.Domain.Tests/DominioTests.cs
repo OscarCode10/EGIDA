@@ -120,6 +120,18 @@ public class EscaneoTests
     }
 
     [Fact]
+    public void En_curso_puede_fallar_con_motivo_y_fija_fecha_de_fin()
+    {
+        var e = new Escaneo(Guid.NewGuid(), Guid.NewGuid(), T0);
+        e.Iniciar(T0);
+        Assert.Throws<ExcepcionDominio>(() => e.Fallar("", T0));
+        e.Fallar(MotivosFallo.ObjetivoNoDisponible, T0.AddSeconds(5));
+        Assert.Equal(EstadoEscaneo.Fallido, e.Estado);
+        Assert.Equal(T0.AddSeconds(5), e.FinalizadoEn);
+        Assert.True(e.EsFinal);
+    }
+
+    [Fact]
     public void No_se_termina_sin_iniciar()
     {
         var e = new Escaneo(Guid.NewGuid(), Guid.NewGuid(), T0);
@@ -178,6 +190,19 @@ public class HallazgoTests
     {
         var h = new Hallazgo(Guid.NewGuid(), Datos());
         Assert.Throws<ExcepcionDominio>(() => h.RegistrarAnalisisIA(PrioridadIA.Alta, prob, "x", "rf", DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void Fallo_de_IA_incrementa_intentos_solo_si_sigue_pendiente()
+    {
+        var h = new Hallazgo(Guid.NewGuid(), Datos());
+        h.RegistrarFalloIA();
+        Assert.Equal(1, h.IntentosIA);
+        Assert.Equal(EstadoAnalisisIA.Pendiente, h.EstadoIA);
+        h.RegistrarAnalisisIA(PrioridadIA.Alta, 0.1m, "x", "rf", DateTimeOffset.UtcNow);
+        h.RegistrarFalloIA();
+        Assert.Equal(2, h.IntentosIA);
+        Assert.Equal(EstadoAnalisisIA.Analizado, h.EstadoIA);
     }
 
     [Fact]
@@ -251,6 +276,8 @@ public class AlertaTests
         var a = Nueva();
         a.RegistrarFalloEnvio("smtp caído", T0);
         Assert.Equal(EstadoEnvio.Pendiente, a.EstadoEnvio);
+        Assert.Equal(1, a.IntentosEnvio);
+        Assert.Equal("smtp caído", a.UltimoError);
         Assert.Equal(T0.AddSeconds(10), a.ProximoIntentoEn);
         a.RegistrarFalloEnvio("smtp caído", T0);
         Assert.Equal(T0.AddSeconds(30), a.ProximoIntentoEn);

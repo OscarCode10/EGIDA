@@ -90,10 +90,13 @@ public sealed class IAFalsa : IAnalizadorIA
     public decimal Probabilidad { get; set; } = 0.1m;
     public int Llamadas { get; private set; }
 
+    /// <summary>Si tiene valor, la IA deja de responder a partir de esa llamada (1 = la primera).</summary>
+    public int? FallarDesdeLlamada { get; set; }
+
     public Task<RespuestaIA?> AnalizarAsync(Guid escaneoId, IReadOnlyList<Hallazgo> hallazgos, CancellationToken ct)
     {
         Llamadas++;
-        if (!Disponible) return Task.FromResult<RespuestaIA?>(null);
+        if (!Disponible || Llamadas >= FallarDesdeLlamada) return Task.FromResult<RespuestaIA?>(null);
         return Task.FromResult<RespuestaIA?>(new RespuestaIA("rf-prueba",
             hallazgos.Select(h => new ResultadoIA(h.Id, h.Severidad == Severidad.Alta ? PrioridadIA.Alta : PrioridadIA.Baja,
                 Probabilidad, "Justificación de prueba.")).ToList()));
@@ -113,4 +116,47 @@ public sealed class CorreoFalso : IEnviadorCorreo
         Enviados.Add(mensaje);
         return Task.CompletedTask;
     }
+}
+
+/// <summary>Datos de prueba comunes: usuarios, activos, escaneos y hallazgos.</summary>
+public static class Semilla
+{
+    public static readonly DateTimeOffset T0 = new(2026, 11, 8, 15, 0, 0, TimeSpan.Zero);
+
+    public static Usuario CrearUsuario(DbPrueba db, Rol rol = Rol.Cliente, string? contrasena = null)
+    {
+        var u = new Usuario(rol == Rol.Cliente ? "Cliente Prueba" : "Admin Prueba",
+            $"{Guid.NewGuid():N}@egida.test", rol, T0);
+        if (contrasena is not null) u.EstablecerHash("h:" + contrasena);
+        db.Usuarios.Add(u);
+        db.SaveChanges();
+        return u;
+    }
+
+    public static Activo CrearActivo(DbPrueba db, Guid propietarioId, string url = "http://juice-shop:3000", string nombre = "Juice Shop")
+    {
+        var a = new Activo(nombre, UrlNormalizada.Crear(url), propietarioId, T0);
+        db.Activos.Add(a);
+        db.SaveChanges();
+        return a;
+    }
+
+    public static Escaneo CrearEscaneo(DbPrueba db, Guid activoId, Guid solicitadoPorId, EstadoEscaneo estado = EstadoEscaneo.Pendiente,
+        DateTimeOffset? solicitadoEn = null)
+    {
+        var e = new Escaneo(activoId, solicitadoPorId, solicitadoEn ?? T0);
+        if (estado is EstadoEscaneo.EnCurso or EstadoEscaneo.Terminado) e.Iniciar(T0);
+        if (estado == EstadoEscaneo.Terminado) e.Terminar(0, T0.AddMinutes(5));
+        if (estado == EstadoEscaneo.Fallido) e.Fallar(MotivosFallo.Interrumpido, T0);
+        db.Escaneos.Add(e);
+        db.SaveChanges();
+        return e;
+    }
+
+    public static DatosHallazgo Datos(Severidad severidad, string nombre = "Hallazgo de prueba") => new(
+        nombre, "descripción", severidad, Domain.Clasificacion.MapeadorOwasp.Mapear(["OWASP_2025_A05"], 89),
+        "http://juice-shop:3000/rest/products/search?q=a", "Use consultas parametrizadas.", 40018, 2, "GET", "q");
+
+    public static List<Hallazgo> Hallazgos(Guid escaneoId, params Severidad[] severidades) =>
+        severidades.Select((s, i) => new Hallazgo(escaneoId, Datos(s, $"Hallazgo {i:D3}"))).ToList();
 }
