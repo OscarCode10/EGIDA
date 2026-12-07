@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Egida.Api.Tests.Infraestructura;
 using Egida.Application.Comun;
 using Egida.Domain.Escaneos;
+using Microsoft.AspNetCore.Hosting;
 
 namespace Egida.Api.Tests.Escaneos;
 
@@ -24,11 +25,88 @@ public class SolicitarEscaneoTests(FabricaApiEgida api)
         Assert.Equal("Pendiente", dto!.Estado);
         Assert.Equal(activo.Id, dto.ActivoId);
         Assert.Equal("Cliente", dto.SolicitadoPor.Rol);
+        Assert.Equal("Rapido", dto.Perfil); // sin cuerpo: compatibilidad hacia atrás
         Assert.Equal($"/api/escaneos/{dto.Id}", r.Headers.Location!.OriginalString);
 
         var segundo = await http.PostAsync($"/api/activos/{activo.Id}/escaneos", null);
         Assert.Equal(HttpStatusCode.Conflict, segundo.StatusCode);
         Assert.Equal("escaneo_en_curso", await FabricaApiEgida.CodigoAsync(segundo));
+    }
+
+    [Fact]
+    public async Task Solicitar_completo_no_habilitado_responde_400_perfil_no_disponible()
+    {
+        var u = await api.CrearUsuarioAsync();
+        var activo = await api.CrearActivoAsync(u.Id);
+        var http = api.ClienteCon(u);
+
+        var r = await http.PostAsJsonAsync($"/api/activos/{activo.Id}/escaneos", new { perfil = "Completo" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Equal("perfil_no_disponible", await FabricaApiEgida.CodigoAsync(r));
+        Assert.Equal(0, await api.EnBdAsync(db => Task.FromResult(db.Escaneos.Count(e => e.ActivoId == activo.Id))));
+    }
+
+    [Fact]
+    public async Task Solicitar_con_perfil_rapido_explicito_y_listar_expone_el_perfil()
+    {
+        var u = await api.CrearUsuarioAsync();
+        var activo = await api.CrearActivoAsync(u.Id);
+        var http = api.ClienteCon(u);
+
+        var r = await http.PostAsJsonAsync($"/api/activos/{activo.Id}/escaneos", new { perfil = "rapido" });
+
+        Assert.Equal(HttpStatusCode.Accepted, r.StatusCode);
+        var dto = await r.Content.ReadFromJsonAsync<EscaneoSolicitadoDto>();
+        Assert.Equal("Rapido", dto!.Perfil);
+        var lista = await http.GetFromJsonAsync<List<EscaneoDto>>($"/api/escaneos?activoId={activo.Id}");
+        Assert.Equal("Rapido", Assert.Single(lista!).Perfil);
+        var detalle = await http.GetFromJsonAsync<EscaneoDto>($"/api/escaneos/{dto.Id}");
+        Assert.Equal("Rapido", detalle!.Perfil);
+    }
+
+    [Fact]
+    public async Task Solicitar_con_perfil_desconocido_responde_400()
+    {
+        var u = await api.CrearUsuarioAsync();
+        var activo = await api.CrearActivoAsync(u.Id);
+
+        var r = await api.ClienteCon(u).PostAsJsonAsync($"/api/activos/{activo.Id}/escaneos", new { perfil = "Profundo" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Equal("validacion", await FabricaApiEgida.CodigoAsync(r));
+    }
+
+    [Fact]
+    public async Task Perfiles_indica_que_completo_no_esta_disponible_por_defecto()
+    {
+        var perfiles = await api.ClienteCon(await api.CrearUsuarioAsync())
+            .GetFromJsonAsync<List<PerfilEscaneoDto>>("/api/escaneos/perfiles");
+
+        Assert.Equal([("Rapido", true, 15), ("Completo", false, 60)],
+            perfiles!.Select(p => (p.Perfil, p.Disponible, p.TiempoMaximoMinutos)));
+    }
+
+    [Fact]
+    public async Task Con_el_carril_completo_habilitado_se_acepta_y_bloquea_un_rapido_simultaneo()
+    {
+        await using var conCompleto = api.WithWebHostBuilder(b =>
+            b.UseSetting("Egida:Escaneo:Perfiles:Completo:Habilitado", "true"));
+        var u = await api.CrearUsuarioAsync();
+        var activo = await api.CrearActivoAsync(u.Id);
+        var http = conCompleto.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", api.Token(u));
+
+        var perfiles = await http.GetFromJsonAsync<List<PerfilEscaneoDto>>("/api/escaneos/perfiles");
+        var r = await http.PostAsJsonAsync($"/api/activos/{activo.Id}/escaneos", new { perfil = "Completo" });
+        var rapido = await http.PostAsync($"/api/activos/{activo.Id}/escaneos", null);
+
+        Assert.True(perfiles!.Single(p => p.Perfil == "Completo").Disponible);
+        Assert.Equal(HttpStatusCode.Accepted, r.StatusCode);
+        Assert.Equal("Completo", (await r.Content.ReadFromJsonAsync<EscaneoSolicitadoDto>())!.Perfil);
+        // Un escaneo en marcha por activo, sea del perfil que sea.
+        Assert.Equal(HttpStatusCode.Conflict, rapido.StatusCode);
+        Assert.Equal("escaneo_en_curso", await FabricaApiEgida.CodigoAsync(rapido));
     }
 
     [Fact]

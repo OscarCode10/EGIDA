@@ -33,6 +33,21 @@ Todos los servicios deben quedar `running` / `healthy` (ZAP puede tardar unos 60
 
 PostgreSQL, ZAP, Juice Shop y egida-ia no publican puertos; solo se alcanzan desde la red interna de Docker.
 
+### Perfil de escaneo Completo (opcional)
+
+Por defecto solo existe el perfil **Rápido** (política reducida, ~85 s contra Juice Shop). El perfil **Completo** (todas las reglas activas, intensidad media, sin spider AJAX, tiempo máximo 60 min; suele tardar 20–40 min) corre en un carril propio con su propia instancia de ZAP (`zap-completo`, ~+1.5 GB de RAM), así que no retrasa a los escaneos Rápidos. Para habilitarlo:
+
+1. En `.env`, `EGIDA_COMPLETO_HABILITADO=true` (se aplica a `api` y `worker` como `Egida__Escaneo__Perfiles__Completo__Habilitado`).
+2. Levantar con el profile:
+
+```powershell
+docker compose --profile completo up -d --build
+```
+
+Sin el profile y con la variable en `false` (valor por defecto), la web muestra "No disponible en este entorno" y la API responde 400 `perfil_no_disponible`. Para volver al modo base: `docker compose --profile completo stop zap-completo`, poner la variable en `false` y `docker compose up -d`. Si quedaran escaneos Completo pendientes al arrancar el Worker sin carril Completo, se marcan como fallidos ("Perfil de escaneo no disponible") para no bloquear el activo.
+
+Parámetros por perfil (`Egida:Escaneo:Perfiles:{Rapido|Completo}:...`): `Politica`, `ReglasActivas` (IDs separados por comas o `todas`), `ReglasExcluidas` (Completo: `40026`, DOM XSS, que abre un navegador headless), `IntensidadAtaque`, `SpiderAjax`, `TiempoMaximoMinutos`, `SegundosSpider`, `SegundosSpiderAjax`, `EscaneoActivo`, `SegundosEscaneoActivo`, `SegundosPasivo`. Las claves antiguas `Egida:Escaneo:SegundosSpider` etc. pasaron a `Egida:Escaneo:Perfiles:Rapido:...`. URL del ZAP de cada carril: `Zap:Url` (Rápido) y `Zap:UrlCompleto` (por defecto `http://zap-completo:8080`).
+
 ## Usuarios semilla
 
 La API los crea al arrancar:
@@ -55,6 +70,8 @@ flowchart LR
   DB -. LISTEN/NOTIFY .-> API
   WK[worker<br/>.NET 10] --> DB
   WK -->|API REST| ZAP[zap<br/>OWASP ZAP]
+  WK -.->|API REST, profile completo| ZAPC[zap-completo<br/>OWASP ZAP]
+  ZAPC -.->|escaneo| JS
   WK -->|POST /analizar| IA[egida-ia<br/>FastAPI + scikit-learn]
   WK -->|SMTP| MAIL[[Servidor SMTP externo]]
   ZAP -->|escaneo| JS[juice-shop<br/>objetivo autorizado]
@@ -73,7 +90,7 @@ flowchart LR
 ```
 
 - **api**: autenticación JWT por roles, activos, solicitud de escaneos (responde 202 y encola), consultas y dashboard. Migra la base y siembra usuarios al arrancar.
-- **worker**: toma escaneos pendientes, ejecuta ZAP, clasifica hallazgos, llama a la IA (con reintentos si no está disponible) y envía alertas por correo (outbox con 3 intentos).
+- **worker**: toma escaneos pendientes por carril (Rápido siempre; Completo si está habilitado, en paralelo y con su propio ZAP), ejecuta ZAP, clasifica hallazgos, llama a la IA (con reintentos si no está disponible) y envía alertas por correo (outbox con 3 intentos).
 - **egida-ia**: modelo RandomForest entrenado con un dataset sintético; asigna Prioridad IA y probabilidad de falso positivo.
 - Los eventos de tiempo real viajan por `LISTEN/NOTIFY` de PostgreSQL desde el Worker hasta la API, que los reenvía por SignalR.
 
@@ -117,7 +134,7 @@ El pipeline de CI (`.github/workflows/ci.yml`) ejecuta lo mismo, además de `dot
 
 - **Escaneo autenticado** (opcional por objetivo, `Egida:Escaneo:Objetivos:{i}:Autenticacion`): ÉGIDA inicia sesión a través de ZAP y añade la cabecera `Authorization: Bearer ...` (o `Cookie`) con una regla del *replacer* limitada al origen; la regla se elimina al terminar, también ante error o tiempo excedido. Las credenciales llegan por `.env` (`JUICE_USUARIO`, `JUICE_CONTRASENA`) y solo las recibe el Worker. Si el login falla, el escaneo continúa **sin sesión** y solo queda un aviso en el log del Worker (la interfaz todavía no lo muestra).
 - El token no se renueva durante el escaneo (si caduca, el resto se hace sin sesión efectiva) y las rutas de logout o cambio de contraseña se excluyen por configuración (`RutasExcluidas`).
-- **Spider AJAX** (opcional, `UsarSpiderAjax`; tiempo en `Egida:Escaneo:SegundosSpiderAjax`, 60 s por defecto) con Firefox headless de ZAP. La sesión llega por cabecera, pero la SPA no tiene el token en `localStorage`/cookie, así que su interfaz navega como usuario anónimo (en Juice Shop, `/rest/user/whoami` lee la cookie y devuelve un usuario vacío). Las rutas autenticadas se cubren con URL semilla (`/api/Cards`, `/rest/basket/2`).
+- **Spider AJAX** (opcional, `UsarSpiderAjax`; tiempo en `Egida:Escaneo:Perfiles:Rapido:SegundosSpiderAjax`, 60 s por defecto; desactivado en el perfil Completo) con Firefox headless de ZAP. La sesión llega por cabecera, pero la SPA no tiene el token en `localStorage`/cookie, así que su interfaz navega como usuario anónimo (en Juice Shop, `/rest/user/whoami` lee la cookie y devuelve un usuario vacío). Las rutas autenticadas se cubren con URL semilla (`/api/Cards`, `/rest/basket/2`).
 - El spider AJAX genera ruido de `socket.io` (alertas "Session ID in URL Rewrite" de severidad Media).
 - ZAP necesita más memoria por el navegador: `mem_limit: 2560m` (antes 1536m).
 

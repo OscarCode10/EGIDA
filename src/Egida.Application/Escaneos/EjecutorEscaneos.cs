@@ -15,7 +15,7 @@ namespace Egida.Application.Escaneos;
 /// La falla de la IA o del correo nunca marca el escaneo como Fallido.
 /// </summary>
 public sealed class EjecutorEscaneos(
-    IEgidaDbContext db, IListaBlancaObjetivos listaBlanca, IEscaner escaner, ServicioAnalisisIA analisisIA,
+    IEgidaDbContext db, IListaBlancaObjetivos listaBlanca, IEnumerable<IEscaner> escaneres, ServicioAnalisisIA analisisIA,
     GeneradorAlertas alertas, IPublicadorEventos eventos, IReloj reloj, IOptions<OpcionesEscaneo> opciones,
     ILogger<EjecutorEscaneos> log)
 {
@@ -35,12 +35,20 @@ public sealed class EjecutorEscaneos(
             return;
         }
 
+        // Cada perfil corre en su propio ZAP: nunca se usa el escáner de otro carril.
+        var escaner = escaneres.FirstOrDefault(e => e.Perfil == escaneo.Perfil);
+        if (escaner is null)
+        {
+            await FallarAsync(escaneo, activo, MotivosFallo.PerfilNoDisponible, ct);
+            return;
+        }
+
         IReadOnlyList<DatosHallazgo> datos;
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limite.CancelAfter(TimeSpan.FromMinutes(opciones.Value.TiempoMaximoMinutos));
+        limite.CancelAfter(TimeSpan.FromMinutes(opciones.Value.Perfil(escaneo.Perfil).TiempoMaximoMinutos));
         try
         {
-            log.LogInformation("Escaneando {Url} (escaneo {Id})", activo.Url, escaneo.Id);
+            log.LogInformation("Escaneando {Url} (escaneo {Id}, perfil {Perfil})", activo.Url, escaneo.Id, escaneo.Perfil);
             datos = await escaner.EscanearAsync(objetivo, activo.Url, limite.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

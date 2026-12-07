@@ -5,6 +5,14 @@ export type Severidad = "Alta" | "Media" | "Baja" | "Informativa";
 export type PrioridadIA = "Alta" | "Media" | "Baja";
 export type EstadoEscaneo = "Pendiente" | "EnCurso" | "Terminado" | "Fallido";
 export type EstadoEnvio = "Pendiente" | "Enviado" | "Fallido";
+export type PerfilEscaneo = "Rapido" | "Completo";
+
+/** GET /api/escaneos/perfiles: el Completo solo está disponible si su carril está habilitado. */
+export interface PerfilDisponible {
+  perfil: PerfilEscaneo;
+  disponible: boolean;
+  tiempoMaximoMinutos: number;
+}
 
 export interface Usuario {
   id: string;
@@ -57,6 +65,7 @@ export interface Escaneo {
   conteoPorSeveridad: ConteoSeveridad;
   solicitadoPor: { id: string; nombre: string; rol: Rol };
   alerta: { id: string; estadoEnvio: EstadoEnvio } | null;
+  perfil: PerfilEscaneo;
 }
 
 export interface Hallazgo {

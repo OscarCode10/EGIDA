@@ -15,19 +15,27 @@ public sealed class OpcionesZap
     public const string Seccion = "Zap";
     public string Url { get; set; } = "http://zap:8080";
     public string ClaveApi { get; set; } = string.Empty;
+
+    /// <summary>ZAP propio del carril Completo (servicio zap-completo, profile "completo").</summary>
+    public string UrlCompleto { get; set; } = "http://zap-completo:8080";
+
+    public string UrlDe(PerfilEscaneo perfil) => perfil == PerfilEscaneo.Completo ? UrlCompleto : Url;
 }
 
 /// <summary>
-/// Perfil de escaneo "demo" (research R1/R2) sobre la API REST de ZAP:
+/// Escaneo con el perfil de esta instancia (Rápido o Completo, research R1/R2) sobre la API REST de SU ZAP
+/// (cada carril tiene su instancia; Egida:Escaneo:Perfiles:{perfil} fija tiempos, política y spider AJAX):
 /// 1) sesión nueva y contexto limitado al origen autorizado; 1b) login opcional (regla del replacer);
 /// 2) visita de URLs semilla; 3) spider acotado; 3b) spider AJAX opcional; 4) espera del análisis pasivo;
-/// 5) escaneo activo con política reducida y tiempo limitado; 6) lectura de alertas del origen;
+/// 5) escaneo activo con la política del perfil y tiempo limitado; 6) lectura de alertas del origen;
 /// 7) eliminación de la regla de sesión y del contexto (también ante error o tiempo excedido).
 /// Las pruebas activas solo se permiten porque el objetivo está en la lista blanca (principio XII).
 /// </summary>
 public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZap,
-    IOptions<OpcionesEscaneo> opcionesEscaneo, ILogger<ClienteZap> log) : IEscaner
+    IOptions<OpcionesEscaneo> opcionesEscaneo, ILogger<ClienteZap> log, PerfilEscaneo perfil = PerfilEscaneo.Rapido)
+    : IEscaner
 {
+    /// <summary>Política por defecto del perfil Rápido.</summary>
     public const string NombrePolitica = "egida-demo";
 
     /// <summary>Prefijo de las reglas del replacer que inyectan la sesión del objetivo.</summary>
@@ -36,17 +44,16 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
     /// <summary>Navegador headless incluido en zaproxy/zap-stable 2.17 (Firefox ESR).</summary>
     public const string NavegadorAjax = "firefox-headless";
 
-    /// <summary>
-    /// Política reducida: SQLi, XSS reflejado/persistente, path traversal, inclusión remota,
-    /// listado de directorios, inyección de comandos y SSI (IDs válidos en zap-stable 2.17).
-    /// </summary>
-    public static readonly int[] ReglasActivas = [40018, 40012, 40014, 40016, 40017, 6, 7, 0, 90020, 40009];
+    /// <summary>Reglas por defecto del perfil Rápido (ver <see cref="OpcionesPerfilEscaneo.ReglasReducidas"/>).</summary>
+    public static readonly IReadOnlyList<int> ReglasActivas = OpcionesPerfilEscaneo.RapidoPorDefecto().Reglas()!;
+
+    public PerfilEscaneo Perfil => perfil;
 
     public async Task<IReadOnlyList<DatosHallazgo>> EscanearAsync(ObjetivoPermitido objetivo, string urlActivo,
         CancellationToken ct)
     {
         var origen = UrlNormalizada.Crear(objetivo.Url).Origen;
-        var o = opcionesEscaneo.Value;
+        var o = opcionesEscaneo.Value.Perfil(perfil);
         var contexto = $"egida-{Guid.NewGuid():N}";
 
         await LlamarAsync("core/action/newSession/", ct, ("overwrite", "true"));
@@ -79,7 +86,8 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
             await EsperarAsync("spider/view/status/", spider, o.SegundosSpider, ct);
             await LlamarAsync("spider/action/stop/", ct, ("scanId", spider));
 
-            if (objetivo.UsarSpiderAjax)
+            // El perfil puede desactivar el spider AJAX (Completo: el navegador headless no cabe en su memoria).
+            if (objetivo.UsarSpiderAjax && o.SpiderAjax)
             {
                 ajaxIniciado = true;
                 await SpiderAjaxAsync(origen, contexto, o.SegundosSpiderAjax, ct);
@@ -88,12 +96,15 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
 
             await EsperarPasivoAsync(o.SegundosPasivo, ct);
 
-            await PrepararPoliticaAsync(ct);
-            var activo = Cadena(await LlamarAsync("ascan/action/scan/", ct, ("url", origen), ("recurse", "true"),
-                ("inScopeOnly", "false"), ("scanPolicyName", NombrePolitica), ("contextId", contextoId)), "scan");
-            await EsperarAsync("ascan/view/status/", activo, o.SegundosEscaneoActivo, ct);
-            await LlamarAsync("ascan/action/stop/", ct, ("scanId", activo));
-            await EsperarPasivoAsync(15, ct);
+            if (o.EscaneoActivo)
+            {
+                await PrepararPoliticaAsync(o, ct);
+                var activo = Cadena(await LlamarAsync("ascan/action/scan/", ct, ("url", origen), ("recurse", "true"),
+                    ("inScopeOnly", "false"), ("scanPolicyName", o.Politica), ("contextId", contextoId)), "scan");
+                await EsperarAsync("ascan/view/status/", activo, o.SegundosEscaneoActivo, ct);
+                await LlamarAsync("ascan/action/stop/", ct, ("scanId", activo));
+                await EsperarPasivoAsync(15, ct);
+            }
 
             var alertas = await LlamarAsync("core/view/alerts/", ct, ("baseurl", origen), ("start", "0"), ("count", "10000"));
             var hallazgos = NormalizadorAlertasZap.Normalizar(alertas.GetProperty("alerts"))
@@ -291,16 +302,27 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
     /// <summary>Fallo de login con un motivo seguro para el log (sin credenciales ni tokens).</summary>
     private sealed class FalloLogin(string motivo) : Exception(motivo);
 
-    private async Task PrepararPoliticaAsync(CancellationToken ct)
+    /// <summary>Crea (si falta) la política del perfil y activa sus reglas: la lista configurada o todas.</summary>
+    private async Task PrepararPoliticaAsync(OpcionesPerfilEscaneo o, CancellationToken ct)
     {
         var nombres = await LlamarAsync("ascan/view/scanPolicyNames/", ct);
-        var existe = nombres.GetProperty("scanPolicyNames").EnumerateArray().Any(n => n.GetString() == NombrePolitica);
+        var existe = nombres.GetProperty("scanPolicyNames").EnumerateArray().Any(n => n.GetString() == o.Politica);
         if (!existe)
-            await LlamarAsync("ascan/action/addScanPolicy/", ct, ("scanPolicyName", NombrePolitica),
-                ("alertThreshold", "MEDIUM"), ("attackStrength", "LOW"));
-        await LlamarAsync("ascan/action/disableAllScanners/", ct, ("scanPolicyName", NombrePolitica));
-        await LlamarAsync("ascan/action/enableScanners/", ct, ("ids", string.Join(',', ReglasActivas)),
-            ("scanPolicyName", NombrePolitica));
+            await LlamarAsync("ascan/action/addScanPolicy/", ct, ("scanPolicyName", o.Politica),
+                ("alertThreshold", "MEDIUM"), ("attackStrength", o.IntensidadAtaque));
+        if (o.Reglas() is { } reglas)
+        {
+            await LlamarAsync("ascan/action/disableAllScanners/", ct, ("scanPolicyName", o.Politica));
+            await LlamarAsync("ascan/action/enableScanners/", ct, ("ids", string.Join(',', reglas)),
+                ("scanPolicyName", o.Politica));
+        }
+        else
+        {
+            await LlamarAsync("ascan/action/enableAllScanners/", ct, ("scanPolicyName", o.Politica));
+        }
+        if (o.Excluidas() is { Count: > 0 } excluidas)
+            await LlamarAsync("ascan/action/disableScanners/", ct, ("ids", string.Join(',', excluidas)),
+                ("scanPolicyName", o.Politica));
     }
 
     private async Task EsperarAsync(string vista, string scanId, int segundosMax, CancellationToken ct)

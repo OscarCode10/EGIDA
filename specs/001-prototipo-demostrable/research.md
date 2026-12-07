@@ -23,6 +23,11 @@ Cada decisión sigue el formato: Decisión / Justificación / Alternativas consi
   - *Bajar el umbral de alerta a Media*: cambia el requisito de la tesis; se rechaza.
 - **Validación temprana obligatoria (Fase C)**: escanear Juice Shop con el perfil demo y confirmar que hay **al menos un hallazgo Alto** en menos de 3 min. Si no lo hay, ajustar URLs semilla y política antes de seguir.
 - **Nota (2026-12-06, medición)**: se añadieron de forma opcional por objetivo el **spider AJAX** (Firefox headless, 1 ventana, máx. 60 s) y el **escaneo autenticado** (login vía ZAP + regla del replacer `Authorization: Bearer`). Contra Juice Shop, 2 ejecuciones locales: **84-86 s** (antes ~61 s), 28-35 hallazgos con **1 Alta** (SQLi en `/rest/user/login`); 99,8 % de las peticiones a Juice Shop llevaron la sesión (`/rest/basket/2` y `/api/Cards` respondieron 200). Sigue por debajo de 3 min. ZAP necesitó ~1,8 GB, por lo que su `mem_limit` subió a 2560m.
+- **Nota (2026-12-06, perfiles Rápido y Completo)**: el perfil anterior pasa a llamarse **Rápido** (por defecto) y se añade un perfil **Completo** opcional: todas las reglas activas (política `egida-completa`, intensidad MEDIUM) salvo DOM XSS (40026), sin spider AJAX, spider 300 s, activo 1800 s, pasivo 300 s y tiempo máximo 60 min. Corre en un **carril propio** del Worker con su propio ZAP (`zap-completo`, profile `completo`, `-Xmx1g`, `mem_limit: 1536m`); la cola toma por perfil (`... AND perfil = @perfil ... FOR UPDATE SKIP LOCKED`). Mediciones locales contra Juice Shop (Docker Desktop, 12 núcleos):
+  - Sin profile: Rápido **82 s**, 32 hallazgos (1 Alta); Completo → 400 `perfil_no_disponible`. Pico del ZAP Rápido **2,16 GiB** (con Firefox del spider AJAX).
+  - Con profile: Completo y Rápido (otro activo) **en paralelo**: el Rápido terminó en **86-98 s** sin esperar al Completo. El Completo terminó en **2 min 53 s** con 12 hallazgos (2 Altas): sin spider AJAX descubre menos URLs que el Rápido, así que en Juice Shop queda muy por debajo de la estimación de 20-40 min (que aplica a sitios con más superficie).
+  - Memoria con profile: `zap-completo` pico **~1,0 GiB**, `zap` **2,3 GiB**, Juice Shop subió a **2,4 GiB** bajo el ataque completo; **total pico ~5,7 GiB** (base: ~3,6 GiB).
+  - Hallazgos de la medición: (1) `zap.sh` **ignora `JAVA_OPTS`**: sin `-Xmx` en la línea de comandos usa 1/4 del límite (370 MB en zap-completo; 640 MB en `zap`), por eso `zap-completo` lleva `zap.sh -Xmx1g`; (2) la regla DOM XSS (40026) abre un navegador headless y **reinició** el `zap-completo` a los ~90 s (el escaneo falló con "Connection refused"); se excluye por defecto en el perfil Completo (`ReglasExcluidas`).
 
 ## R2. Control de ZAP
 
@@ -35,7 +40,7 @@ Cada decisión sigue el formato: Decisión / Justificación / Alternativas consi
   4. Elimina el contexto al terminar.
 - **Justificación**: la API REST es estable y no requiere SDK. El contexto de ZAP agrega una segunda barrera de alcance, además de la lista blanca de ÉGIDA (FR-013).
 - **Alternativas**: scripts `zap-baseline.py` / Automation Framework en contenedores efímeros (un contenedor por escaneo). Son más aislados, pero arrancar la JVM cada vez suma ~30 s y complica el seguimiento de estado; se dejan como opción para la nube (ZAP bajo demanda).
-- **Concurrencia**: un solo escaneo a la vez por instancia de ZAP. El Worker procesa la cola en serie, lo cual es suficiente para la demo.
+- **Concurrencia**: un solo escaneo a la vez por instancia de ZAP. El Worker procesa la cola en serie **por carril**: Rápido (`zap`) siempre y Completo (`zap-completo`) si está habilitado, en paralelo; un escaneo nunca se ejecuta en el ZAP de otro perfil.
 
 ## R3. Normalización: severidad y OWASP Top 10
 

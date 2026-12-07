@@ -5,6 +5,7 @@ using System.Text.Json;
 using Egida.Application.Abstracciones;
 using Egida.Application.Escaneos;
 using Egida.Domain.Activos;
+using Egida.Domain.Escaneos;
 using Egida.Domain.Usuarios;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -99,17 +100,18 @@ public sealed class PublicadorEventosPostgres(NpgsqlDataSource fuente) : IPublic
     }
 }
 
-/// <summary>Cola sobre la tabla escaneos con FOR UPDATE SKIP LOCKED (R4).</summary>
+/// <summary>Cola sobre la tabla escaneos con FOR UPDATE SKIP LOCKED (R4); un carril por perfil.</summary>
 public sealed class ColaEscaneosPostgres(NpgsqlDataSource fuente) : IColaEscaneos
 {
-    public async Task<Guid?> TomarSiguienteAsync(CancellationToken ct)
+    public async Task<Guid?> TomarSiguienteAsync(PerfilEscaneo perfil, CancellationToken ct)
     {
         await using var cmd = fuente.CreateCommand("""
             UPDATE escaneos SET estado = 'EnCurso', iniciado_en = now()
-            WHERE id = (SELECT id FROM escaneos WHERE estado = 'Pendiente'
+            WHERE id = (SELECT id FROM escaneos WHERE estado = 'Pendiente' AND perfil = @perfil
                         ORDER BY solicitado_en LIMIT 1 FOR UPDATE SKIP LOCKED)
             RETURNING id
             """);
+        cmd.Parameters.AddWithValue("perfil", perfil.ToString());
         return await cmd.ExecuteScalarAsync(ct) as Guid?;
     }
 
@@ -119,6 +121,22 @@ public sealed class ColaEscaneosPostgres(NpgsqlDataSource fuente) : IColaEscaneo
             UPDATE escaneos SET estado = 'Fallido', motivo_fallo = 'Interrumpido', finalizado_en = now()
             WHERE estado = 'EnCurso' RETURNING id
             """);
+        return await LeerIdsAsync(cmd, ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> FallarPendientesAsync(PerfilEscaneo perfil, string motivo, CancellationToken ct)
+    {
+        await using var cmd = fuente.CreateCommand("""
+            UPDATE escaneos SET estado = 'Fallido', motivo_fallo = @motivo, finalizado_en = now()
+            WHERE estado = 'Pendiente' AND perfil = @perfil RETURNING id
+            """);
+        cmd.Parameters.AddWithValue("perfil", perfil.ToString());
+        cmd.Parameters.AddWithValue("motivo", motivo);
+        return await LeerIdsAsync(cmd, ct);
+    }
+
+    private static async Task<IReadOnlyList<Guid>> LeerIdsAsync(NpgsqlCommand cmd, CancellationToken ct)
+    {
         var ids = new List<Guid>();
         await using var lector = await cmd.ExecuteReaderAsync(ct);
         while (await lector.ReadAsync(ct)) ids.Add(lector.GetGuid(0));

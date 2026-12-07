@@ -26,7 +26,7 @@ public class AlertaEscaneoAdminTests
         {
             Comportamiento = _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>([Semilla.Datos(Severidad.Alta)]),
         };
-        var ejecutor = new EjecutorEscaneos(db, new ListaBlancaFija(), escaner,
+        var ejecutor = new EjecutorEscaneos(db, new ListaBlancaFija(), [escaner],
             new ServicioAnalisisIA(db, new IAFalsa(), eventos, reloj, NullLogger<ServicioAnalisisIA>.Instance),
             new GeneradorAlertas(db, reloj), eventos, reloj, Options.Create(new OpcionesEscaneo()),
             NullLogger<EjecutorEscaneos>.Instance);

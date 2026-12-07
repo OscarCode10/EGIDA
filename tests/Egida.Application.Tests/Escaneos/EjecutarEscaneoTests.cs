@@ -20,16 +20,19 @@ public class EjecutarEscaneoTests
     private readonly IAFalsa _ia = new();
     private readonly OpcionesEscaneo _opciones = new();
 
-    private EjecutorEscaneos Ejecutor() => new(_db, _lista, _escaner,
+    private readonly EscanerFalso _escanerCompleto = new() { Perfil = PerfilEscaneo.Completo };
+
+    private EjecutorEscaneos Ejecutor(params IEscaner[] escaneres) => new(_db, _lista,
+        escaneres.Length == 0 ? [_escaner] : escaneres,
         new ServicioAnalisisIA(_db, _ia, _eventos, _reloj, NullLogger<ServicioAnalisisIA>.Instance),
         new GeneradorAlertas(_db, _reloj), _eventos, _reloj, Options.Create(_opciones),
         NullLogger<EjecutorEscaneos>.Instance);
 
-    private Escaneo Preparar(EstadoEscaneo estado = EstadoEscaneo.EnCurso)
+    private Escaneo Preparar(EstadoEscaneo estado = EstadoEscaneo.EnCurso, PerfilEscaneo perfil = PerfilEscaneo.Rapido)
     {
         var u = Semilla.CrearUsuario(_db);
         var activo = Semilla.CrearActivo(_db, u.Id);
-        return Semilla.CrearEscaneo(_db, activo.Id, u.Id, estado);
+        return Semilla.CrearEscaneo(_db, activo.Id, u.Id, estado, perfil: perfil);
     }
 
     private List<string> EstadosPublicados() => _eventos.Publicados
@@ -69,7 +72,7 @@ public class EjecutarEscaneoTests
     public async Task Superar_el_tiempo_maximo_falla_con_tiempo_excedido()
     {
         var escaneo = Preparar();
-        _opciones.TiempoMaximoMinutos = 0; // se cancela de inmediato
+        _opciones.Perfiles.Rapido.TiempoMaximoMinutos = 0; // se cancela de inmediato
         _escaner.Comportamiento = async ct =>
         {
             await Task.Delay(Timeout.Infinite, ct);
@@ -83,7 +86,56 @@ public class EjecutarEscaneoTests
     }
 
     [Fact]
-    public void Tiempo_maximo_por_defecto_es_15_minutos() => Assert.Equal(15, new OpcionesEscaneo().TiempoMaximoMinutos);
+    public void Tiempo_maximo_por_defecto_es_15_minutos_en_rapido_y_60_en_completo()
+    {
+        var o = new OpcionesEscaneo();
+        Assert.Equal(15, o.Perfil(PerfilEscaneo.Rapido).TiempoMaximoMinutos);
+        Assert.Equal(60, o.Perfil(PerfilEscaneo.Completo).TiempoMaximoMinutos);
+        Assert.True(o.Disponible(PerfilEscaneo.Rapido));
+        Assert.False(o.Disponible(PerfilEscaneo.Completo));
+        Assert.Null(o.Perfil(PerfilEscaneo.Completo).Reglas()); // todas las reglas
+        Assert.False(o.Perfil(PerfilEscaneo.Completo).SpiderAjax);
+    }
+
+    [Fact]
+    public async Task Escaneo_completo_usa_solo_el_escaner_de_su_carril()
+    {
+        var escaneo = Preparar(perfil: PerfilEscaneo.Completo);
+
+        await Ejecutor(_escaner, _escanerCompleto).EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Terminado, escaneo.Estado);
+        Assert.Equal(1, _escanerCompleto.Llamadas);
+        Assert.Equal(0, _escaner.Llamadas);
+    }
+
+    [Fact]
+    public async Task Escaneo_completo_sin_carril_falla_sin_usar_el_zap_rapido()
+    {
+        var escaneo = Preparar(perfil: PerfilEscaneo.Completo);
+
+        await Ejecutor(_escaner).EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Fallido, escaneo.Estado);
+        Assert.Equal(MotivosFallo.PerfilNoDisponible, escaneo.MotivoFallo);
+        Assert.Equal(0, _escaner.Llamadas);
+    }
+
+    [Fact]
+    public async Task Escaneo_completo_usa_el_tiempo_maximo_de_su_perfil()
+    {
+        var escaneo = Preparar(perfil: PerfilEscaneo.Completo);
+        _opciones.Perfiles.Completo.TiempoMaximoMinutos = 0;
+        _escanerCompleto.Comportamiento = async ct =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return [];
+        };
+
+        await Ejecutor(_escaner, _escanerCompleto).EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(MotivosFallo.TiempoExcedido, escaneo.MotivoFallo);
+    }
 
     [Fact]
     public async Task Exito_termina_con_hallazgos_analizados_y_publica_cada_transicion()
@@ -143,7 +195,7 @@ public class EjecutarEscaneoTests
     {
         var escaneo = Preparar();
         _escaner.Comportamiento = _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>([Semilla.Datos(Severidad.Baja)]);
-        var ejecutor = new EjecutorEscaneos(_db, _lista, _escaner,
+        var ejecutor = new EjecutorEscaneos(_db, _lista, [_escaner],
             new ServicioAnalisisIA(_db, new IAQueLanza(), _eventos, _reloj, NullLogger<ServicioAnalisisIA>.Instance),
             new GeneradorAlertas(_db, _reloj), _eventos, _reloj, Options.Create(_opciones),
             NullLogger<EjecutorEscaneos>.Instance);

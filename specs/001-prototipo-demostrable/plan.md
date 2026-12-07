@@ -38,7 +38,7 @@ Todo se levanta con `docker compose up`.
 
 **Metas de rendimiento**: escaneo de Juice Shop < 3 min (SC-002); finalización visible en < 5 s (SC-005); correo en < 1 min (SC-004); UI responde en < 2 s durante el escaneo (SC-009)
 
-**Restricciones**: el sistema completo funciona con ≤ 6 GB de RAM en Docker (ZAP ≤ 1.5 GB); solo se escanean objetivos de la lista blanca; secretos solo por `.env`; sin datos personales reales
+**Restricciones**: el sistema base funciona con ≤ 6 GB de RAM en Docker (ZAP ≤ 2.5 GB por el navegador del spider AJAX); el profile opcional `completo` suma ≈ 1.5 GB (`zap-completo`, sin spider AJAX); solo se escanean objetivos de la lista blanca; secretos solo por `.env`; sin datos personales reales
 
 **Escala/Alcance**: 2 usuarios semilla, ~1–5 activos, decenas de escaneos, cientos de hallazgos; ~8 pantallas en la SPA
 
@@ -57,7 +57,7 @@ Todas las incógnitas quedan resueltas en [research.md](./research.md); no hay "
 | V | Capas y degradación de IA | Domain ← Application ← Infrastructure/Api/Worker; IA solo por REST; `EstadoIA = Pendiente` + reintentador | ✅ |
 | VI | API inmediata / Worker diferido | La API solo encola (202); ZAP, IA y correo corren en el Worker; tiempo real por SignalR | ✅ |
 | VII | Idioma y convenciones | Identificadores de dominio, mensajes y documentos en español; Conventional Commits | ✅ |
-| VIII | Todo en contenedores | Un único `docker-compose.yml` con los 8 servicios | ✅ |
+| VIII | Todo en contenedores | Un único `docker-compose.yml` con los 8 servicios (+ `zap-completo` opcional con `--profile completo`) | ✅ |
 | IX | Despliegue portable | SMTP estándar, cadenas de conexión, imágenes OCI, `LISTEN/NOTIFY` estándar de PostgreSQL; sin SDKs de nube | ✅ |
 | X | CI/CD | `ci.yml`: build + pruebas .NET/Python + build web + CodeQL + revisión de dependencias | ✅ |
 | XI | Secretos | `.env` ignorado; `.env.example` ficticio; secretos de CI en GitHub Secrets | ✅ |
@@ -162,9 +162,10 @@ egida-web/
 |---|---|---|---|---|
 | `postgres` | postgres:17-alpine | red-app | — | volumen `datos-postgres`; healthcheck `pg_isready` |
 | `api` | build `src/Egida.Api` | red-app | 5080 | migraciones + semilla al arrancar |
-| `worker` | build `src/Egida.Worker` | red-app | — | depende de postgres, zap y egida-ia |
+| `worker` | build `src/Egida.Worker` | red-app | — | depende de postgres, zap y egida-ia; dos carriles (Rápido → `zap`, Completo → `zap-completo` si `EGIDA_COMPLETO_HABILITADO=true`) |
 | `egida-ia` | build `egida-ia` | red-app | — | healthcheck `/salud` |
-| `zap` | zaproxy/zap-stable | red-app, red-objetivos | — | daemon, `-Xmx1g`, `mem_limit: 1536m`, clave API |
+| `zap` | zaproxy/zap-stable | red-app, red-objetivos | — | daemon, `-Xmx1g`, `mem_limit: 2560m` (Firefox headless del spider AJAX), clave API; carril Rápido |
+| `zap-completo` | zaproxy/zap-stable | red-app, red-objetivos | — | **solo con `--profile completo`**; daemon, `-Xmx1g`, `mem_limit: 1536m`, misma clave API, sin spider AJAX; carril Completo |
 | `juice-shop` | bkimminich/juice-shop | red-objetivos (internal) | — | objetivo aislado |
 | `web` | build `egida-web` | red-app | 5173 | nginx + proxy a la API |
 

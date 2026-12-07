@@ -221,6 +221,12 @@ namespace Egida.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("character varying(500)")
                         .HasColumnName("motivo_fallo");
 
+                    b.Property<string>("Perfil")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("perfil");
+
                     b.Property<DateTimeOffset>("SolicitadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("solicitado_en");

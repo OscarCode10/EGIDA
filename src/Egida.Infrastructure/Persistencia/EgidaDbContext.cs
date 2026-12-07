@@ -47,11 +47,13 @@ public sealed class EgidaDbContext(DbContextOptions<EgidaDbContext> opciones) : 
             e.ToTable("escaneos");
             e.HasKey(x => x.Id);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            // Texto NOT NULL; la migración PerfilEscaneo pone DEFAULT 'Rapido' para las filas existentes.
+            e.Property(x => x.Perfil).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.MotivoFallo).HasMaxLength(500);
             e.HasOne<Activo>().WithMany().HasForeignKey(x => x.ActivoId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.SolicitadoPorId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(x => x.EsFinal);
-            // FR-015: un solo escaneo activo por activo, incluso con solicitudes simultáneas.
+            // FR-015: un solo escaneo activo por activo (de cualquier perfil), incluso con solicitudes simultáneas.
             e.HasIndex(x => x.ActivoId).IsUnique()
                 .HasFilter("estado IN ('Pendiente','EnCurso')")
                 .HasDatabaseName("ux_escaneos_activo_en_marcha");

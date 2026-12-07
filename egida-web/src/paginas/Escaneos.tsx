@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { api } from "../api/cliente";
 import type { Escaneo } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
-import { EstadoEscaneo } from "../componentes/Insignias";
+import { EstadoEscaneo, InsigniaPerfil } from "../componentes/Insignias";
 import { duracion, fecha } from "../componentes/formato";
 
 export function Escaneos() {
@@ -26,6 +26,7 @@ export function Escaneos() {
                   <th>Activo</th>
                   {esAdmin && <th>Propietario</th>}
                   <th>Estado</th>
+                  <th>Perfil</th>
                   <th>Solicitado</th>
                   <th>Duración</th>
                   <th>Hallazgos (A/M/B/I)</th>
@@ -38,6 +39,7 @@ export function Escaneos() {
                     <td><Link to={`/escaneos/${e.id}`}>{e.activo.nombre}</Link></td>
                     {esAdmin && <td>{e.activo.propietario.nombre}</td>}
                     <td><EstadoEscaneo estado={e.estado} motivo={e.motivoFallo} /></td>
+                    <td><InsigniaPerfil perfil={e.perfil} /></td>
                     <td>{fecha(e.solicitadoEn)}</td>
                     <td>{duracion(e.iniciadoEn, e.finalizadoEn)}</td>
                     <td>

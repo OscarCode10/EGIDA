@@ -6,6 +6,7 @@ using Egida.Domain.Auditoria;
 using Egida.Domain.Escaneos;
 using Egida.Domain.Usuarios;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Egida.Application.Tests.Escaneos;
 
@@ -16,10 +17,12 @@ public class SolicitarEscaneoTests
     private readonly RelojFijo _reloj = new();
     private readonly ListaBlancaFija _lista = new();
     private readonly EventosEnMemoria _eventos = new();
+    private readonly OpcionesEscaneo _opciones = new();
 
     private ServicioActivos Activos(IUsuarioActual u) => new(_db, u, _lista, _reloj);
 
-    private ServicioEscaneos Escaneos(IUsuarioActual u) => new(_db, u, Activos(u), _lista, _eventos, _reloj);
+    private ServicioEscaneos Escaneos(IUsuarioActual u) => new(_db, u, Activos(u), _lista, _eventos, _reloj,
+        Options.Create(_opciones));
 
     private (Usuario Usuario, UsuarioPrueba Actual) Cliente()
     {
@@ -118,13 +121,72 @@ public class SolicitarEscaneoTests
         Assert.Equal("Pendiente", dto.Estado);
         Assert.Equal(activo.Id, dto.ActivoId);
         Assert.Equal("Cliente", dto.SolicitadoPor.Rol);
+        Assert.Equal("Rapido", dto.Perfil);
         var escaneo = await _db.Escaneos.SingleAsync();
         Assert.Equal(EstadoEscaneo.Pendiente, escaneo.Estado);
+        Assert.Equal(PerfilEscaneo.Rapido, escaneo.Perfil);
         var auditoria = Assert.Single(await _db.RegistrosAuditoria.ToListAsync());
         Assert.Equal(AccionesAuditoria.EscaneoSolicitado, auditoria.Accion);
         var evento = Assert.Single(_eventos.Publicados);
         Assert.Equal(TiposEvento.EscaneoActualizado, evento.Tipo);
         Assert.Equal(u.Id, evento.Propietario);
+    }
+
+    [Fact]
+    public async Task Solicitar_completo_no_habilitado_es_perfil_no_disponible()
+    {
+        var (u, actual) = Cliente();
+        var activo = Semilla.CrearActivo(_db, u.Id);
+
+        var ex = await Assert.ThrowsAsync<ErrorAplicacion>(() => Escaneos(actual).SolicitarAsync(activo.Id, "Completo"));
+
+        Assert.Equal(TipoError.Validacion, ex.Tipo);
+        Assert.Equal("perfil_no_disponible", ex.Codigo);
+        Assert.Empty(await _db.Escaneos.ToListAsync());
+        Assert.Empty(_eventos.Publicados);
+    }
+
+    [Theory]
+    [InlineData("Completo")]
+    [InlineData("completo")]
+    public async Task Solicitar_completo_habilitado_queda_pendiente_con_perfil_completo(string perfil)
+    {
+        var (u, actual) = Cliente();
+        var activo = Semilla.CrearActivo(_db, u.Id);
+        _opciones.Perfiles.Completo.Habilitado = true;
+
+        var dto = await Escaneos(actual).SolicitarAsync(activo.Id, perfil);
+
+        Assert.Equal("Completo", dto.Perfil);
+        Assert.Equal("Pendiente", dto.Estado);
+        var escaneo = await _db.Escaneos.SingleAsync();
+        Assert.Equal(PerfilEscaneo.Completo, escaneo.Perfil);
+        Assert.Equal(EstadoEscaneo.Pendiente, escaneo.Estado);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("Profundo")]
+    public async Task Solicitar_con_perfil_desconocido_es_validacion(string perfil)
+    {
+        var (u, actual) = Cliente();
+        var activo = Semilla.CrearActivo(_db, u.Id);
+
+        var ex = await Assert.ThrowsAsync<ErrorAplicacion>(() => Escaneos(actual).SolicitarAsync(activo.Id, perfil));
+
+        Assert.Equal("validacion", ex.Codigo);
+        Assert.True(ex.Errores!.ContainsKey("perfil"));
+    }
+
+    [Fact]
+    public void Perfiles_indica_disponibilidad_segun_configuracion()
+    {
+        var (_, actual) = Cliente();
+        Assert.Equal([("Rapido", true), ("Completo", false)],
+            Escaneos(actual).Perfiles().Select(p => (p.Perfil, p.Disponible)));
+
+        _opciones.Perfiles.Completo.Habilitado = true;
+        Assert.All(Escaneos(actual).Perfiles(), p => Assert.True(p.Disponible));
     }
 
     [Theory]

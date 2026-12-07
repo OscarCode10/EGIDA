@@ -49,7 +49,7 @@ public class ClienteZapTests
     };
 
     private static (ClienteZap Cliente, ManejadorHttpFalso Manejador) Crear(Func<string, HttpResponseMessage?>? sobrescribir = null,
-        ListaLogs? logs = null)
+        ListaLogs? logs = null, PerfilEscaneo perfil = PerfilEscaneo.Rapido)
     {
         var manejador = new ManejadorHttpFalso((sol, _) =>
         {
@@ -70,9 +70,11 @@ public class ClienteZapTests
             });
         });
         var http = new HttpClient(manejador) { BaseAddress = new Uri("http://zap:8080") };
+        var opciones = new OpcionesEscaneo();
+        foreach (var p in new[] { opciones.Perfiles.Rapido, opciones.Perfiles.Completo })
+            (p.SegundosSpider, p.SegundosEscaneoActivo, p.SegundosPasivo) = (5, 5, 5);
         var cliente = new ClienteZap(http, Options.Create(new OpcionesZap { ClaveApi = ClaveApi }),
-            Options.Create(new OpcionesEscaneo { SegundosSpider = 5, SegundosEscaneoActivo = 5, SegundosPasivo = 5 }),
-            logs is null ? NullLogger<ClienteZap>.Instance : logs);
+            Options.Create(opciones), logs is null ? NullLogger<ClienteZap>.Instance : logs, perfil);
         return (cliente, manejador);
     }
 
@@ -311,6 +313,51 @@ public class ClienteZapTests
 
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("ajaxSpider/action/stop/"));
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("context/action/removeContext/"));
+    }
+
+    [Fact]
+    public async Task Perfil_completo_usa_su_politica_con_todas_las_reglas_y_no_lanza_spider_ajax()
+    {
+        var (cliente, m) = Crear(perfil: PerfilEscaneo.Completo);
+        var objetivo = new ObjetivoPermitido { Url = Origen, Nombre = "Juice Shop", UsarSpiderAjax = true };
+
+        await cliente.EscanearAsync(objetivo, Origen, CancellationToken.None);
+
+        var llamadas = Llamadas(m).ToList();
+        Assert.Equal(PerfilEscaneo.Completo, cliente.Perfil);
+        Assert.DoesNotContain(llamadas, l => l.Ruta.Contains("/ajaxSpider/"));
+        var politica = llamadas.Single(l => l.Ruta.EndsWith("ascan/action/addScanPolicy/"));
+        Assert.Equal("egida-completa", politica.Parametros["scanPolicyName"]);
+        Assert.Equal("MEDIUM", politica.Parametros["attackStrength"]);
+        Assert.Equal("egida-completa",
+            llamadas.Single(l => l.Ruta.EndsWith("ascan/action/enableAllScanners/")).Parametros["scanPolicyName"]);
+        Assert.DoesNotContain(llamadas, l => l.Ruta.EndsWith("ascan/action/enableScanners/")
+            || l.Ruta.EndsWith("ascan/action/disableAllScanners/"));
+        // DOM XSS abre un navegador headless: se excluye para respetar la memoria del ZAP Completo.
+        Assert.Equal("40026", llamadas.Single(l => l.Ruta.EndsWith("ascan/action/disableScanners/")).Parametros["ids"]);
+        Assert.Equal("egida-completa", llamadas.Single(l => l.Ruta.EndsWith("ascan/action/scan/")).Parametros["scanPolicyName"]);
+    }
+
+    [Fact]
+    public async Task Perfil_rapido_usa_politica_reducida_y_baja_intensidad()
+    {
+        var (cliente, m) = Crear();
+
+        await cliente.EscanearAsync(Objetivo, Origen, CancellationToken.None);
+
+        var politica = Llamadas(m).Single(l => l.Ruta.EndsWith("ascan/action/addScanPolicy/"));
+        Assert.Equal(ClienteZap.NombrePolitica, politica.Parametros["scanPolicyName"]);
+        Assert.Equal("LOW", politica.Parametros["attackStrength"]);
+        Assert.DoesNotContain(Llamadas(m), l => l.Ruta.EndsWith("ascan/action/enableAllScanners/")
+            || l.Ruta.EndsWith("ascan/action/disableScanners/"));
+    }
+
+    [Fact]
+    public void Cada_perfil_apunta_a_su_instancia_de_zap()
+    {
+        var o = new OpcionesZap();
+        Assert.Equal("http://zap:8080", o.UrlDe(PerfilEscaneo.Rapido));
+        Assert.Equal("http://zap-completo:8080", o.UrlDe(PerfilEscaneo.Completo));
     }
 
     /// <summary>Logger que guarda los mensajes formateados para comprobar que no se filtran secretos.</summary>

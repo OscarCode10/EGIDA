@@ -2,26 +2,37 @@
 using Egida.Application.Alertas;
 using Egida.Application.AnalisisIA;
 using Egida.Application.Escaneos;
+using Egida.Domain.Escaneos;
+using Microsoft.Extensions.Options;
 
 namespace Egida.Worker;
 
 /// <summary>
-/// Cola de escaneos (R4): al arrancar marca como "Interrumpido" lo que quedÃ³ EnCurso;
-/// luego cada 3 s toma el siguiente pendiente y lo ejecuta (uno a la vez por instancia de ZAP).
+/// Cola de escaneos (R4) con un carril por perfil: Rápido siempre y Completo solo si está habilitado
+/// (Egida:Escaneo:Perfiles:Completo:Habilitado). Al arrancar marca UNA vez como "Interrumpido" lo que quedó
+/// EnCurso (todos los carriles) y, si el Completo no tiene carril, falla sus pendientes para no bloquear el activo.
+/// Luego cada carril, en paralelo, toma cada 3 s el siguiente pendiente DE SU PERFIL y lo ejecuta (uno a la vez
+/// por carril, cada uno en su instancia de ZAP): un Completo largo no retrasa a los Rápidos.
 /// </summary>
-public sealed class ProcesadorEscaneos(IServiceScopeFactory scopes, IColaEscaneos cola, ILogger<ProcesadorEscaneos> log)
-    : BackgroundService
+public sealed class ProcesadorEscaneos(IServiceScopeFactory scopes, IColaEscaneos cola,
+    IOptions<OpcionesEscaneo> opciones, ILogger<ProcesadorEscaneos> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        await EsperarBaseDatosAsync(ct);
+        var carriles = Enum.GetValues<PerfilEscaneo>().Where(opciones.Value.Disponible).ToList();
+        await PrepararAsync(carriles, ct);
+        log.LogInformation("Carriles de escaneo activos: {Carriles}", string.Join(", ", carriles));
+        await Task.WhenAll(carriles.Select(p => Task.Run(() => CarrilAsync(p, ct), ct)));
+    }
 
+    private async Task CarrilAsync(PerfilEscaneo perfil, CancellationToken ct)
+    {
         while (!ct.IsCancellationRequested)
         {
             Guid? escaneoId = null;
             try
             {
-                escaneoId = await cola.TomarSiguienteAsync(ct);
+                escaneoId = await cola.TomarSiguienteAsync(perfil, ct);
                 if (escaneoId is { } id)
                 {
                     await using var scope = scopes.CreateAsyncScope();
@@ -35,13 +46,20 @@ public sealed class ProcesadorEscaneos(IServiceScopeFactory scopes, IColaEscaneo
             }
             catch (Exception ex)
             {
-                log.LogError(ex, "Error procesando el escaneo {Id}", escaneoId);
+                log.LogError(ex, "Error procesando el escaneo {Id} (carril {Perfil})", escaneoId, perfil);
             }
-            await Task.Delay(TimeSpan.FromSeconds(3), ct);
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
         }
     }
 
-    private async Task EsperarBaseDatosAsync(CancellationToken ct)
+    private async Task PrepararAsync(IReadOnlyCollection<PerfilEscaneo> carriles, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -50,6 +68,13 @@ public sealed class ProcesadorEscaneos(IServiceScopeFactory scopes, IColaEscaneo
                 var interrumpidos = await cola.MarcarInterrumpidosAsync(ct);
                 if (interrumpidos.Count > 0)
                     log.LogWarning("{N} escaneo(s) quedaron interrumpidos por un reinicio", interrumpidos.Count);
+                foreach (var sinCarril in Enum.GetValues<PerfilEscaneo>().Except(carriles))
+                {
+                    var fallidos = await cola.FallarPendientesAsync(sinCarril, MotivosFallo.PerfilNoDisponible, ct);
+                    if (fallidos.Count > 0)
+                        log.LogWarning("{N} escaneo(s) {Perfil} pendientes fallaron: perfil no disponible",
+                            fallidos.Count, sinCarril);
+                }
                 return;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)

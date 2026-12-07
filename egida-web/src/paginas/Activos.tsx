@@ -2,10 +2,10 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { api, ErrorApi } from "../api/cliente";
-import type { Activo, ObjetivoPermitido } from "../api/tipos";
+import type { Activo, ObjetivoPermitido, PerfilDisponible, PerfilEscaneo } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
 import { EstadoEscaneo } from "../componentes/Insignias";
-import { fecha } from "../componentes/formato";
+import { fecha, ROTULO_PERFIL } from "../componentes/formato";
 
 export function Activos() {
   const { esAdmin } = useSesion();
@@ -13,12 +13,16 @@ export function Activos() {
   const navegar = useNavigate();
   const activos = useQuery({ queryKey: ["activos"], queryFn: () => api<Activo[]>("/api/activos") });
   const objetivos = useQuery({ queryKey: ["objetivos"], queryFn: () => api<ObjetivoPermitido[]>("/api/objetivos-permitidos") });
+  const perfiles = useQuery({ queryKey: ["perfiles"], queryFn: () => api<PerfilDisponible[]>("/api/escaneos/perfiles") });
+  const completoDisponible = perfiles.data?.some((p) => p.perfil === "Completo" && p.disponible) ?? false;
 
   const [nombre, setNombre] = useState("");
   const [url, setUrl] = useState("");
   const [errores, setErrores] = useState<Record<string, string[]>>({});
   const [mensaje, setMensaje] = useState<{ tipo: "error" | "ok"; texto: string } | null>(null);
   const [errorEscaneo, setErrorEscaneo] = useState<Record<string, string>>({});
+  // Selector de perfil abierto para un activo (uno a la vez).
+  const [seleccion, setSeleccion] = useState<{ activoId: string; perfil: PerfilEscaneo } | null>(null);
 
   const registrar = useMutation({
     mutationFn: () => api<Activo>("/api/activos", { method: "POST", body: JSON.stringify({ nombre, url }) }),
@@ -37,14 +41,17 @@ export function Activos() {
     },
   });
 
+  // La API responde 202 de inmediato (el Worker ejecuta el escaneo en su carril): la UI no espera al escaneo.
   const escanear = useMutation({
-    mutationFn: (id: string) => api<{ id: string }>(`/api/activos/${id}/escaneos`, { method: "POST" }),
-    onSuccess: (e, id) => {
+    mutationFn: ({ id, perfil }: { id: string; perfil: PerfilEscaneo }) =>
+      api<{ id: string }>(`/api/activos/${id}/escaneos`, { method: "POST", body: JSON.stringify({ perfil }) }),
+    onSuccess: (e, { id }) => {
+      setSeleccion(null);
       setErrorEscaneo((x) => ({ ...x, [id]: "" }));
       cliente.invalidateQueries();
       navegar(`/escaneos/${e.id}`);
     },
-    onError: (e, id) => setErrorEscaneo((x) => ({ ...x, [id]: e instanceof ErrorApi ? e.message : "Error al lanzar el escaneo." })),
+    onError: (e, { id }) => setErrorEscaneo((x) => ({ ...x, [id]: e instanceof ErrorApi ? e.message : "Error al lanzar el escaneo." })),
   });
 
   function enviar(e: FormEvent) {
@@ -126,10 +133,39 @@ export function Activos() {
                         )}
                       </td>
                       <td className="acciones">
-                        <button className="boton" disabled={escanear.isPending} onClick={() => escanear.mutate(a.id)}
-                          title={enMarcha ? "Ya hay un escaneo en marcha" : "Lanzar escaneo"}>
-                          Lanzar escaneo
-                        </button>
+                        {seleccion?.activoId === a.id ? (
+                          <div className="selector-perfil" role="group" aria-label="Perfil de escaneo">
+                            <label>
+                              <input type="radio" name={`perfil-${a.id}`} checked={seleccion.perfil === "Rapido"}
+                                onChange={() => setSeleccion({ activoId: a.id, perfil: "Rapido" })} />
+                              <span>{ROTULO_PERFIL.Rapido} <span className="tenue pequeno">(1–3 min, pruebas acotadas)</span></span>
+                            </label>
+                            <label>
+                              <input type="radio" name={`perfil-${a.id}`} checked={seleccion.perfil === "Completo"}
+                                disabled={!completoDisponible}
+                                onChange={() => setSeleccion({ activoId: a.id, perfil: "Completo" })} />
+                              <span>
+                                {ROTULO_PERFIL.Completo}{" "}
+                                <span className="tenue pequeno">
+                                  {completoDisponible ? "(todas las reglas; puede tardar 20–40 min)" : "No disponible en este entorno"}
+                                </span>
+                              </span>
+                            </label>
+                            <div className="botones">
+                              <button className="boton" disabled={escanear.isPending}
+                                onClick={() => escanear.mutate({ id: a.id, perfil: seleccion.perfil })}>
+                                Iniciar
+                              </button>
+                              <button type="button" className="enlace" onClick={() => setSeleccion(null)}>Cancelar</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button className="boton" disabled={escanear.isPending}
+                            onClick={() => setSeleccion({ activoId: a.id, perfil: "Rapido" })}
+                            title={enMarcha ? "Ya hay un escaneo en marcha" : "Lanzar escaneo"}>
+                            Lanzar escaneo
+                          </button>
+                        )}
                         {errorEscaneo[a.id] && <div className="error-campo">{errorEscaneo[a.id]}</div>}
                       </td>
                     </tr>

@@ -57,16 +57,25 @@ public interface IListaBlancaObjetivos
 
 public interface IColaEscaneos
 {
-    /// <summary>Toma el escaneo pendiente más antiguo y lo pasa a EnCurso en la misma transacción.</summary>
-    Task<Guid?> TomarSiguienteAsync(CancellationToken ct);
+    /// <summary>
+    /// Toma el escaneo pendiente más antiguo DEL PERFIL indicado (un carril por perfil) y lo pasa a EnCurso en
+    /// la misma transacción.
+    /// </summary>
+    Task<Guid?> TomarSiguienteAsync(PerfilEscaneo perfil, CancellationToken ct);
 
-    /// <summary>Marca como Fallido ("Interrumpido") los escaneos que quedaron EnCurso.</summary>
+    /// <summary>Marca como Fallido ("Interrumpido") los escaneos que quedaron EnCurso (todos los carriles).</summary>
     Task<IReadOnlyList<Guid>> MarcarInterrumpidosAsync(CancellationToken ct);
+
+    /// <summary>Marca como Fallido los pendientes de un perfil sin carril (p. ej. Completo deshabilitado).</summary>
+    Task<IReadOnlyList<Guid>> FallarPendientesAsync(PerfilEscaneo perfil, string motivo, CancellationToken ct);
 }
 
 public interface IEscaner
 {
-    /// <summary>Ejecuta el perfil demo sobre el objetivo y devuelve hallazgos normalizados.</summary>
+    /// <summary>Perfil (carril) que atiende esta instancia; cada perfil tiene su propio ZAP.</summary>
+    PerfilEscaneo Perfil { get; }
+
+    /// <summary>Ejecuta su perfil sobre el objetivo y devuelve hallazgos normalizados.</summary>
     Task<IReadOnlyList<DatosHallazgo>> EscanearAsync(ObjetivoPermitido objetivo, string urlActivo, CancellationToken ct);
 }
 

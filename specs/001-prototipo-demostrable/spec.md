@@ -183,9 +183,11 @@ El administrador ve los activos y escaneos de todos los clientes, con el cliente
 - **FR-013**: El sistema DEBE volver a verificar, al momento de ejecutar el escaneo, que el objetivo sigue en la lista autorizada, y DEBE impedir que el escaneo siga redirecciones hacia objetivos no autorizados.
 - **FR-014**: Cada escaneo DEBE pasar por los estados pendiente → en curso → terminado o fallido, con fecha de inicio y fin y, si falla, un motivo legible.
 - **FR-015**: El sistema DEBE impedir un segundo escaneo sobre un activo que ya tenga uno pendiente o en curso.
-- **FR-016**: El sistema DEBE aplicar un tiempo máximo por escaneo (15 minutos por defecto) y marcarlo como fallido si lo excede.
+- **FR-016**: El sistema DEBE aplicar un tiempo máximo por escaneo (15 minutos en el perfil Rápido; 60 en el Completo) y marcarlo como fallido si lo excede.
 - **FR-017**: El sistema DEBE notificar los cambios de estado de un escaneo a la pantalla del usuario sin que este tenga que recargarla.
-- **FR-018**: El escaneo DEBE usar un perfil de demostración acotado: rastreo del sitio, análisis pasivo de las respuestas y un conjunto reducido de pruebas activas (p. ej., inyección y XSS) con duración limitada. Las pruebas activas solo se permiten porque el objetivo pertenece al entorno de pruebas aislado y autorizado.
+- **FR-018**: El escaneo DEBE usar por defecto el perfil **Rápido** (de demostración, acotado): rastreo del sitio, análisis pasivo de las respuestas y un conjunto reducido de pruebas activas (p. ej., inyección y XSS) con duración limitada. Las pruebas activas solo se permiten porque el objetivo pertenece al entorno de pruebas aislado y autorizado.
+- **FR-018a**: El sistema PUEDE ofrecer un perfil **Completo** opcional (todas las reglas activas del escáner, mayor duración, tiempo máximo 60 min), que solo está disponible cuando quien despliega habilita su carril. Si no está habilitado, la solicitud de un escaneo Completo DEBE rechazarse con un mensaje explicativo y la pantalla DEBE mostrarlo como "No disponible en este entorno". El perfil de cada escaneo DEBE quedar registrado y visible.
+- **FR-018b**: Los escaneos Rápido y Completo DEBEN ejecutarse en carriles independientes (cada uno con su propia instancia del escáner), de modo que un escaneo Completo en curso no retrase a los Rápidos. La regla de FR-015 se mantiene: un solo escaneo pendiente o en curso por activo, sea del perfil que sea.
 
 **Hallazgos**
 
@@ -252,4 +254,4 @@ El administrador ve los activos y escaneos de todos los clientes, con el cliente
 - No se edita ni elimina un activo en el prototipo; basta con registrarlo y consultarlo.
 - El modelo de IA inicial se entrena con un conjunto pequeño de hallazgos sintéticos etiquetados. Medir la reducción de falsos positivos (>30 %) queda para una fase posterior, cuando se defina el dataset con el director.
 - La interfaz es web para escritorio; el soporte móvil no es requisito del prototipo.
-- Fuera de alcance: registro de usuarios, recuperación de contraseña, MFA, verificación de propiedad de dominios, escaneos programados o completos (activos), umbrales configurables, reportes exportables (PDF/CSV), métricas de infraestructura (CPU/RAM), CVSS completo, MITRE ATT&CK, reentrenamiento continuo de la IA y despliegue en la nube.
+- Fuera de alcance: registro de usuarios, recuperación de contraseña, MFA, verificación de propiedad de dominios, escaneos programados, umbrales configurables, reportes exportables (PDF/CSV), métricas de infraestructura (CPU/RAM), CVSS completo, MITRE ATT&CK, reentrenamiento continuo de la IA y despliegue en la nube.

@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router";
 import { api, ErrorApi } from "../api/cliente";
 import type { Escaneo, Hallazgo, Severidad } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
-import { EstadoCorreo, EstadoEscaneo } from "../componentes/Insignias";
+import { EstadoCorreo, EstadoEscaneo, InsigniaPerfil } from "../componentes/Insignias";
 import { duracion, fecha } from "../componentes/formato";
 import { TablaHallazgos, type Orden } from "../componentes/TablaHallazgos";
 
@@ -42,6 +42,7 @@ export function DetalleEscaneo() {
       <section className="tarjeta resumen">
         <div><span className="etiqueta">URL</span>{e.activo.url}</div>
         {esAdmin && <div><span className="etiqueta">Propietario</span>{e.activo.propietario.nombre}</div>}
+        <div><span className="etiqueta">Perfil</span><InsigniaPerfil perfil={e.perfil} /></div>
         <div><span className="etiqueta">Lanzado por</span>{e.solicitadoPor.nombre} ({e.solicitadoPor.rol})</div>
         <div><span className="etiqueta">Solicitado</span>{fecha(e.solicitadoEn)}</div>
         <div><span className="etiqueta">Duración</span>{duracion(e.iniciadoEn, e.finalizadoEn)}</div>
@@ -50,8 +51,11 @@ export function DetalleEscaneo() {
 
       {(e.estado === "Pendiente" || e.estado === "EnCurso") && (
         <div className="aviso info">
-          <span className="giro" /> El escaneo está {e.estado === "Pendiente" ? "en cola" : "en curso"} (perfil demo: semillas, spider,
-          análisis pasivo y pruebas activas acotadas). Esta página se actualiza sola; puedes seguir navegando.
+          <span className="giro" /> El escaneo está {e.estado === "Pendiente" ? "en cola" : "en curso"}{" "}
+          {e.perfil === "Completo"
+            ? "(perfil Completo: todas las reglas activas; puede tardar 20–40 min)"
+            : "(perfil Rápido: semillas, spider, análisis pasivo y pruebas activas acotadas)"}
+          . Esta página se actualiza sola; puedes seguir navegando.
         </div>
       )}
       {e.estado === "Fallido" && <div className="aviso error">El escaneo falló: {e.motivoFallo}</div>}

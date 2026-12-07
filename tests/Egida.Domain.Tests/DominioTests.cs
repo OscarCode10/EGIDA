@@ -95,6 +95,15 @@ public class EscaneoTests
     }
 
     [Fact]
+    public void Perfil_por_defecto_es_rapido_y_se_puede_pedir_completo()
+    {
+        Assert.Equal(PerfilEscaneo.Rapido, new Escaneo(Guid.NewGuid(), Guid.NewGuid(), T0).Perfil);
+        Assert.Equal(PerfilEscaneo.Completo, new Escaneo(Guid.NewGuid(), Guid.NewGuid(), T0, PerfilEscaneo.Completo).Perfil);
+        var ex = Assert.Throws<ExcepcionDominio>(() => new Escaneo(Guid.NewGuid(), Guid.NewGuid(), T0, (PerfilEscaneo)9));
+        Assert.Equal("validacion", ex.Codigo);
+    }
+
+    [Fact]
     public void Fallar_exige_motivo()
     {
         var e = new Escaneo(Guid.NewGuid(), Guid.NewGuid(), T0);

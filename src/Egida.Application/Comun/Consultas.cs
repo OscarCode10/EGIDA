@@ -63,7 +63,8 @@ public static class Consultas
                 new ConteoSeveridadDto(Contar(Severidad.Alta), Contar(Severidad.Media), Contar(Severidad.Baja),
                     Contar(Severidad.Informativa)),
                 new SolicitanteDto(f.s.Id, f.s.Nombre, f.s.Rol.ToString()),
-                alerta is null ? null : new AlertaMinDto(alerta.Id, alerta.EstadoEnvio.ToString()));
+                alerta is null ? null : new AlertaMinDto(alerta.Id, alerta.EstadoEnvio.ToString()),
+                f.e.Perfil.ToString());
         }).ToList();
     }
 

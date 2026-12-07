@@ -18,7 +18,9 @@ public sealed record ActivoDto(Guid Id, string Nombre, string Url, PersonaDto Pr
 public sealed record SolicitanteDto(Guid Id, string Nombre, string Rol);
 
 public sealed record EscaneoSolicitadoDto(Guid Id, Guid ActivoId, string Estado, DateTimeOffset SolicitadoEn,
-    SolicitanteDto SolicitadoPor);
+    SolicitanteDto SolicitadoPor, string Perfil);
+
+public sealed record PerfilEscaneoDto(string Perfil, bool Disponible, int TiempoMaximoMinutos);
 
 public sealed record ActivoResumenDto(Guid Id, string Nombre, string Url, PersonaDto Propietario);
 
@@ -31,7 +33,7 @@ public sealed record AlertaMinDto(Guid Id, string EstadoEnvio);
 
 public sealed record EscaneoDto(Guid Id, ActivoResumenDto Activo, string Estado, DateTimeOffset SolicitadoEn,
     DateTimeOffset? IniciadoEn, DateTimeOffset? FinalizadoEn, string? MotivoFallo, int TotalHallazgos,
-    ConteoSeveridadDto ConteoPorSeveridad, SolicitanteDto SolicitadoPor, AlertaMinDto? Alerta);
+    ConteoSeveridadDto ConteoPorSeveridad, SolicitanteDto SolicitadoPor, AlertaMinDto? Alerta, string Perfil);
 
 public sealed record IaDto(string Estado, string? Prioridad, decimal? ProbabilidadFalsoPositivo,
     bool? EsPosibleFalsoPositivo, string? Justificacion, string? VersionModelo);

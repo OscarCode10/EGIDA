@@ -5,20 +5,29 @@ using Egida.Domain.Activos;
 using Egida.Domain.Auditoria;
 using Egida.Domain.Escaneos;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Egida.Application.Escaneos;
 
 /// <summary>Casos de uso SolicitarEscaneo, ListarEscaneos y ConsultarHallazgos (lado API).</summary>
 public sealed class ServicioEscaneos(
     IEgidaDbContext db, IUsuarioActual usuario, ServicioActivos activos, IListaBlancaObjetivos listaBlanca,
-    IPublicadorEventos eventos, IReloj reloj)
+    IPublicadorEventos eventos, IReloj reloj, IOptions<OpcionesEscaneo> opciones)
 {
     public const string MensajeEnCurso = "Ya hay un escaneo en marcha para este activo.";
+    public const string MensajePerfilNoDisponible = "El perfil de escaneo Completo no está disponible en este entorno.";
 
-    /// <summary>FR-012: responde de inmediato dejando el escaneo Pendiente; el Worker lo ejecuta.</summary>
-    public async Task<EscaneoSolicitadoDto> SolicitarAsync(Guid activoId, CancellationToken ct = default)
+    /// <summary>
+    /// FR-012: responde de inmediato dejando el escaneo Pendiente; el Worker lo ejecuta en el carril del perfil.
+    /// Sin perfil se usa Rapido (compatibilidad con clientes anteriores).
+    /// </summary>
+    public async Task<EscaneoSolicitadoDto> SolicitarAsync(Guid activoId, string? perfil = null,
+        CancellationToken ct = default)
     {
+        var perfilEscaneo = LeerPerfil(perfil);
         var activo = await activos.ObtenerVisibleAsync(activoId, ct);
+        if (!opciones.Value.Disponible(perfilEscaneo))
+            throw new ErrorAplicacion(TipoError.Validacion, "perfil_no_disponible", MensajePerfilNoDisponible);
 
         if (listaBlanca.Buscar(UrlNormalizada.Crear(activo.Url)) is null)
             throw new ErrorAplicacion(TipoError.Validacion, "objetivo_no_autorizado", ServicioActivos.MensajeNoAutorizado);
@@ -27,7 +36,7 @@ public sealed class ServicioEscaneos(
                 (e.Estado == EstadoEscaneo.Pendiente || e.Estado == EstadoEscaneo.EnCurso), ct))
             throw new ErrorAplicacion(TipoError.Conflicto, "escaneo_en_curso", MensajeEnCurso);
 
-        var escaneo = new Escaneo(activoId, usuario.Id, reloj.Ahora);
+        var escaneo = new Escaneo(activoId, usuario.Id, reloj.Ahora, perfilEscaneo);
         db.Escaneos.Add(escaneo);
         var accion = usuario.EsAdministrador && activo.PropietarioId != usuario.Id
             ? AccionesAuditoria.EscaneoSolicitadoPorAdmin
@@ -49,7 +58,24 @@ public sealed class ServicioEscaneos(
 
         var solicitante = await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == usuario.Id, ct);
         return new EscaneoSolicitadoDto(escaneo.Id, activoId, escaneo.Estado.ToString(), escaneo.SolicitadoEn,
-            new SolicitanteDto(solicitante.Id, solicitante.Nombre, solicitante.Rol.ToString()));
+            new SolicitanteDto(solicitante.Id, solicitante.Nombre, solicitante.Rol.ToString()), escaneo.Perfil.ToString());
+    }
+
+    /// <summary>Perfiles de escaneo y si están disponibles en este entorno (la web habilita el selector).</summary>
+    public IReadOnlyList<PerfilEscaneoDto> Perfiles() =>
+        Enum.GetValues<PerfilEscaneo>()
+            .Select(p => new PerfilEscaneoDto(p.ToString(), opciones.Value.Disponible(p),
+                opciones.Value.Perfil(p).TiempoMaximoMinutos))
+            .ToList();
+
+    /// <summary>Solo nombres exactos (sin distinguir mayúsculas); se rechazan números y valores desconocidos.</summary>
+    public static PerfilEscaneo LeerPerfil(string? perfil)
+    {
+        if (string.IsNullOrWhiteSpace(perfil)) return PerfilEscaneo.Rapido;
+        foreach (var p in Enum.GetValues<PerfilEscaneo>())
+            if (string.Equals(p.ToString(), perfil.Trim(), StringComparison.OrdinalIgnoreCase))
+                return p;
+        throw ErrorAplicacion.Validacion("perfil", "Use Rapido o Completo.");
     }
 
     public async Task<IReadOnlyList<EscaneoDto>> ListarAsync(Guid? activoId, int? limite, CancellationToken ct = default)

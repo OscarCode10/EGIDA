@@ -16,6 +16,9 @@ public static class EndpointsEgida
 
     public sealed record SolicitudActivo(string? Nombre, string? Url);
 
+    /// <summary>Cuerpo opcional de POST /api/activos/{id}/escaneos; sin cuerpo o sin perfil = Rapido.</summary>
+    public sealed record SolicitudEscaneo(string? Perfil);
+
     public static void MapEndpointsAutenticacion(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/auth").WithTags("Autenticación");
@@ -50,9 +53,10 @@ public static class EndpointsEgida
         g.MapGet("/{id:guid}", async (Guid id, ServicioActivos s, CancellationToken ct) =>
             Results.Ok(await s.ObtenerAsync(id, ct)));
 
-        g.MapPost("/{id:guid}/escaneos", async (Guid id, ServicioEscaneos s, CancellationToken ct) =>
+        g.MapPost("/{id:guid}/escaneos", async (Guid id, SolicitudEscaneo? body, ServicioEscaneos s,
+            CancellationToken ct) =>
         {
-            var escaneo = await s.SolicitarAsync(id, ct);
+            var escaneo = await s.SolicitarAsync(id, body?.Perfil, ct);
             return Results.Accepted($"/api/escaneos/{escaneo.Id}", escaneo);
         });
     }
@@ -64,6 +68,8 @@ public static class EndpointsEgida
 
         g.MapGet("/", async (Guid? activoId, int? limite, ServicioEscaneos s, CancellationToken ct) =>
             Results.Ok(await s.ListarAsync(activoId, limite, ct)));
+
+        g.MapGet("/perfiles", (ServicioEscaneos s) => Results.Ok(s.Perfiles()));
 
         g.MapGet("/{id:guid}", async (Guid id, ServicioEscaneos s, CancellationToken ct) =>
             Results.Ok(await s.ObtenerAsync(id, ct)));

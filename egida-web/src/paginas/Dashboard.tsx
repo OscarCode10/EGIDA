@@ -69,6 +69,7 @@ export function Dashboard() {
                   <Link to={`/escaneos/${e.id}`}>{e.activo.nombre}</Link>
                   {esAdmin && <span className="tenue"> · {e.activo.propietario.nombre}</span>}
                   <span className="tenue"> · {fecha(e.solicitadoEn)}</span>
+                  {e.perfil === "Completo" && <span className="tenue"> · Completo</span>}
                   <span className="derecha"><EstadoEscaneo estado={e.estado} motivo={e.motivoFallo} /></span>
                 </li>
               ))}

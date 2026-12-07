@@ -1,4 +1,6 @@
 # ÉGIDA — prototipo demostrable. Un solo comando: docker compose up -d --build
+# Perfil de escaneo Completo (opcional, ~+1.5 GB de RAM): EGIDA_COMPLETO_HABILITADO=true en .env y
+#   docker compose --profile completo up -d --build
 # Redes (research R12):
 #   red-objetivos: internal, sin salida a Internet. Solo juice-shop y zap.
 #   red-app: resto de servicios.
@@ -18,6 +20,10 @@ x-objetivos: &objetivos
   Egida__Escaneo__Objetivos__0__UrlsSemilla__5: /rest/user/whoami
   Egida__Escaneo__Objetivos__0__UrlsSemilla__6: /api/Cards
   Egida__Escaneo__Objetivos__0__UrlsSemilla__7: /rest/basket/2
+
+# Perfiles de escaneo (API y Worker deben coincidir). El carril Completo solo existe con el profile "completo".
+x-perfiles: &perfiles
+  Egida__Escaneo__Perfiles__Completo__Habilitado: ${EGIDA_COMPLETO_HABILITADO:-false}
 
 x-bd: &bd
   ConnectionStrings__Egida: Host=postgres;Port=5432;Database=${POSTGRES_DB:-egida};Username=${POSTGRES_USER:-egida};Password=${POSTGRES_PASSWORD}
@@ -61,6 +67,30 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # ZAP del carril Completo (todas las reglas, sin spider AJAX). Solo con: docker compose --profile completo up -d
+  zap-completo:
+    image: zaproxy/zap-stable
+    profiles: [completo]
+    # -Xmx1g en la línea de zap.sh: el script ignora JAVA_OPTS (sin él usa 1/4 del límite, ~370 MB).
+    command: >
+      zap.sh -Xmx1g -daemon -host 0.0.0.0 -port 8080
+      -config api.key=${ZAP_API_KEY}
+      -config api.addrs.addr.name=.*
+      -config api.addrs.addr.regex=true
+      -config connection.timeoutInSecs=20
+    environment:
+      JAVA_OPTS: -Xmx1g
+    # 1 GB de heap sin navegador headless (el perfil Completo no usa spider AJAX ni la regla DOM XSS).
+    mem_limit: 1536m
+    networks: [red-app, red-objetivos]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs \"http://localhost:8080/JSON/core/view/version/?apikey=${ZAP_API_KEY}\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
   juice-shop:
     image: bkimminich/juice-shop
     networks: [red-objetivos]
@@ -81,7 +111,7 @@ services:
       context: .
       dockerfile: src/Egida.Api/Dockerfile
     environment:
-      <<: [*objetivos, *bd]
+      <<: [*objetivos, *bd, *perfiles]
       ASPNETCORE_ENVIRONMENT: Development
       Jwt__Clave: ${JWT_CLAVE}
       Semilla__AdminContrasena: ${SEMILLA_ADMIN_CONTRASENA}
@@ -106,7 +136,7 @@ services:
       context: .
       dockerfile: src/Egida.Worker/Dockerfile
     environment:
-      <<: [*objetivos, *bd]
+      <<: [*objetivos, *bd, *perfiles]
       # Juice Shop: spider AJAX y escaneo autenticado. Solo el Worker recibe las credenciales (.env).
       # Sin JUICE_USUARIO/JUICE_CONTRASENA se escanea sin sesión (se registra un aviso).
       Egida__Escaneo__Objetivos__0__UsarSpiderAjax: "true"
@@ -123,6 +153,8 @@ services:
       Egida__Escaneo__Objetivos__0__Autenticacion__RutasExcluidas__3: /rest/2fa/.*
       Egida__Escaneo__Objetivos__0__Autenticacion__RutasExcluidas__4: /dataerasure.*
       Zap__Url: http://zap:8080
+      # Sin depends_on: el worker arranca aunque zap-completo no exista (profile no activo).
+      Zap__UrlCompleto: http://zap-completo:8080
       Zap__ClaveApi: ${ZAP_API_KEY}
       IA__Url: http://egida-ia:8000
       # Correo real obligatorio: sin usuario o contraseña SMTP, compose no arranca.

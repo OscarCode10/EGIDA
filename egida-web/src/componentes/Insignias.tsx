@@ -1,4 +1,5 @@
-import type { EstadoEnvio, EstadoEscaneo as Estado, Hallazgo, Severidad } from "../api/tipos";
+import type { EstadoEnvio, EstadoEscaneo as Estado, Hallazgo, PerfilEscaneo, Severidad } from "../api/tipos";
+import { ROTULO_PERFIL } from "./formato";
 
 const ROTULO_ESTADO: Record<Estado, string> = {
   Pendiente: "Pendiente",
@@ -43,4 +44,8 @@ export function EstadoEscaneo({ estado, motivo }: { estado: Estado; motivo?: str
 export function EstadoCorreo({ estado }: { estado: EstadoEnvio }) {
   const texto = { Pendiente: "Correo pendiente", Enviado: "Correo enviado", Fallido: "Correo fallido" }[estado];
   return <span className={`estado envio-${estado.toLowerCase()}`}>{texto}</span>;
+}
+
+export function InsigniaPerfil({ perfil }: { perfil: PerfilEscaneo }) {
+  return <span className={`insignia perfil-${perfil.toLowerCase()}`}>{ROTULO_PERFIL[perfil] ?? perfil}</span>;
 }

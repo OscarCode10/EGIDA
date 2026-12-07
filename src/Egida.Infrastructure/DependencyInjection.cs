@@ -1,6 +1,7 @@
 using Egida.Application.Abstracciones;
 using Egida.Application.Alertas;
 using Egida.Application.Escaneos;
+using Egida.Domain.Escaneos;
 using Egida.Infrastructure.Comun;
 using Egida.Infrastructure.IA;
 using Egida.Infrastructure.Persistencia;
@@ -9,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Egida.Infrastructure;
@@ -46,11 +49,10 @@ public static class DependencyInjection
         s.Configure<OpcionesIA>(config.GetSection(OpcionesIA.Seccion));
         s.Configure<OpcionesCorreo>(config.GetSection(OpcionesCorreo.Seccion));
 
-        s.AddHttpClient<IEscaner, ClienteZap>(c =>
-        {
-            c.BaseAddress = new Uri(config[$"{OpcionesZap.Seccion}:Url"] ?? "http://zap:8080");
-            c.Timeout = TimeSpan.FromMinutes(2);
-        });
+        // Un ZAP por carril: Rápido siempre; Completo solo si está habilitado (profile "completo" de compose).
+        AgregarEscanerZap(s, PerfilEscaneo.Rapido);
+        if (CompletoHabilitado(config))
+            AgregarEscanerZap(s, PerfilEscaneo.Completo);
 
         // R9: timeout 10 s, 2 reintentos con backoff y circuit breaker.
         s.AddHttpClient<IAnalizadorIA, ClienteIA>(c =>
@@ -69,5 +71,25 @@ public static class DependencyInjection
 
         s.AddSingleton<IEnviadorCorreo, EnviadorCorreoMailKit>();
         return s;
+    }
+
+    /// <summary>Egida:Escaneo:Perfiles:Completo:Habilitado (false por defecto).</summary>
+    public static bool CompletoHabilitado(IConfiguration config) =>
+        config.GetValue<bool>($"{OpcionesEscaneo.Seccion}:Perfiles:{PerfilEscaneo.Completo}:Habilitado");
+
+    public static string NombreHttpZap(PerfilEscaneo perfil) => $"zap-{perfil}";
+
+    /// <summary>HttpClient con nombre por perfil y un <see cref="ClienteZap"/> atado a ese perfil.</summary>
+    private static void AgregarEscanerZap(IServiceCollection s, PerfilEscaneo perfil)
+    {
+        s.AddHttpClient(NombreHttpZap(perfil), (sp, c) =>
+        {
+            c.BaseAddress = new Uri(sp.GetRequiredService<IOptions<OpcionesZap>>().Value.UrlDe(perfil));
+            c.Timeout = TimeSpan.FromMinutes(2);
+        });
+        s.AddTransient<IEscaner>(sp => new ClienteZap(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(NombreHttpZap(perfil)),
+            sp.GetRequiredService<IOptions<OpcionesZap>>(), sp.GetRequiredService<IOptions<OpcionesEscaneo>>(),
+            sp.GetRequiredService<ILogger<ClienteZap>>(), perfil));
     }
 }

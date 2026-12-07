@@ -53,17 +53,26 @@ Solicitud: `{ "nombre": "Juice Shop", "url": "http://juice-shop:3000" }`
 ## Escaneos
 
 ### `POST /api/activos/{id}/escaneos` — C (propio), A
-Sin cuerpo. Responde sin esperar al escaneo (FR-012).
+Cuerpo **opcional** `{ "perfil": "Rapido" | "Completo" }` (sin distinguir mayúsculas). Sin cuerpo o sin `perfil` → `Rapido` (compatibilidad hacia atrás). Responde sin esperar al escaneo (FR-012).
 - **202** + `Location: /api/escaneos/{escaneoId}`:
   ```json
-  { "id": "…", "activoId": "…", "estado": "Pendiente", "solicitadoEn": "…", "solicitadoPor": { "id": "…", "rol": "Administrador" } }
+  { "id": "…", "activoId": "…", "estado": "Pendiente", "solicitadoEn": "…", "solicitadoPor": { "id": "…", "rol": "Administrador" }, "perfil": "Rapido" }
   ```
+- **400** `codigo: "perfil_no_disponible"`: se pidió `Completo` y su carril no está habilitado en este entorno (`Egida:Escaneo:Perfiles:Completo:Habilitado=false`).
+- **400** `codigo: "validacion"` (`errors.perfil`): perfil desconocido.
 - **404**: el activo no existe o no es del Cliente.
-- **409** `codigo: "escaneo_en_curso"` (FR-015).
+- **409** `codigo: "escaneo_en_curso"` (FR-015): hay un escaneo pendiente o en curso sobre el activo, **de cualquier perfil** (no se permiten un Rápido y un Completo simultáneos sobre el mismo activo).
 - **400** `codigo: "objetivo_no_autorizado"`: el objetivo salió de la lista blanca después de registrarse.
 
 ### `GET /api/escaneos?activoId={id}&limite={n}` — C, A
-- **200**: lista ordenada por `solicitadoEn` desc (límite por defecto 20, máximo 100). Cada elemento trae `id`, `activo {id, nombre, url, propietario}`, `estado`, `solicitadoEn`, `iniciadoEn`, `finalizadoEn`, `motivoFallo`, `totalHallazgos` y `conteoPorSeveridad {alta, media, baja, informativa}`.
+- **200**: lista ordenada por `solicitadoEn` desc (límite por defecto 20, máximo 100). Cada elemento trae `id`, `activo {id, nombre, url, propietario}`, `estado`, `solicitadoEn`, `iniciadoEn`, `finalizadoEn`, `motivoFallo`, `totalHallazgos`, `conteoPorSeveridad {alta, media, baja, informativa}` y `perfil` (`Rapido` | `Completo`).
+
+### `GET /api/escaneos/perfiles` — C, A
+- **200**: perfiles de escaneo y si están disponibles en este entorno (la web habilita o no la opción Completo):
+  ```json
+  [ { "perfil": "Rapido", "disponible": true, "tiempoMaximoMinutos": 15 },
+    { "perfil": "Completo", "disponible": false, "tiempoMaximoMinutos": 60 } ]
+  ```
 
 ### `GET /api/escaneos/{id}` — C (propio), A
 - **200**: el mismo objeto, más `alerta { id, estadoEnvio } | null`. Se audita como `ResultadoEscaneoConsultado`.

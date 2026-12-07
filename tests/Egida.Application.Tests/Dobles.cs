@@ -73,6 +73,7 @@ public sealed class EventosEnMemoria : IPublicadorEventos
 
 public sealed class EscanerFalso : IEscaner
 {
+    public PerfilEscaneo Perfil { get; init; } = PerfilEscaneo.Rapido;
     public Func<CancellationToken, Task<IReadOnlyList<DatosHallazgo>>> Comportamiento { get; set; } =
         _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>([]);
     public int Llamadas { get; private set; }
@@ -142,9 +143,9 @@ public static class Semilla
     }
 
     public static Escaneo CrearEscaneo(DbPrueba db, Guid activoId, Guid solicitadoPorId, EstadoEscaneo estado = EstadoEscaneo.Pendiente,
-        DateTimeOffset? solicitadoEn = null)
+        DateTimeOffset? solicitadoEn = null, PerfilEscaneo perfil = PerfilEscaneo.Rapido)
     {
-        var e = new Escaneo(activoId, solicitadoPorId, solicitadoEn ?? T0);
+        var e = new Escaneo(activoId, solicitadoPorId, solicitadoEn ?? T0, perfil);
         if (estado is EstadoEscaneo.EnCurso or EstadoEscaneo.Terminado) e.Iniciar(T0);
         if (estado == EstadoEscaneo.Terminado) e.Terminar(0, T0.AddMinutes(5));
         if (estado == EstadoEscaneo.Fallido) e.Fallar(MotivosFallo.Interrumpido, T0);
