@@ -6,6 +6,7 @@ using Egida.Application.Autenticacion;
 using Egida.Application.Dashboard;
 using Egida.Application.Escaneos;
 using Egida.Application.Metricas;
+using Egida.Application.Reportes;
 
 namespace Egida.Api.Endpoints;
 
@@ -68,8 +69,8 @@ public static class EndpointsEgida
         var g = app.MapGroup("/api/escaneos").WithTags("Escaneos")
             .RequireAuthorization(p => p.RequireRole("Cliente", "Administrador"));
 
-        g.MapGet("/", async (Guid? activoId, int? limite, ServicioEscaneos s, CancellationToken ct) =>
-            Results.Ok(await s.ListarAsync(activoId, limite, ct)));
+        g.MapGet("/", async (Guid? activoId, int? limite, string? estado, ServicioEscaneos s, CancellationToken ct) =>
+            Results.Ok(await s.ListarAsync(activoId, limite, ct, estado)));
 
         g.MapGet("/perfiles", (ServicioEscaneos s) => Results.Ok(s.Perfiles()));
 
@@ -78,6 +79,16 @@ public static class EndpointsEgida
 
         g.MapGet("/{id:guid}/hallazgos", async (Guid id, string? severidad, string? orden, ServicioEscaneos s,
                 CancellationToken ct) => Results.Ok(await s.HallazgosAsync(id, severidad, orden, ct)));
+
+        // Reporte exportable (CSV o PDF) de un escaneo Terminado: propietario o Administrador.
+        g.MapGet("/{id:guid}/reporte", async (Guid id, string? formato, ServicioReportes s, HttpContext ctx,
+            CancellationToken ct) =>
+        {
+            var archivo = await s.GenerarAsync(id, formato, ct);
+            ctx.Response.Headers.CacheControl = "no-store";
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(archivo.Contenido, archivo.TipoContenido, archivo.NombreArchivo);
+        });
     }
 
     public static void MapEndpointsAlertas(this IEndpointRouteBuilder app) =>

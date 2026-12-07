@@ -78,10 +78,17 @@ public sealed class ServicioEscaneos(
         throw ErrorAplicacion.Validacion("perfil", "Use Rapido o Completo.");
     }
 
-    public async Task<IReadOnlyList<EscaneoDto>> ListarAsync(Guid? activoId, int? limite, CancellationToken ct = default)
+    public async Task<IReadOnlyList<EscaneoDto>> ListarAsync(Guid? activoId, int? limite, CancellationToken ct = default,
+        string? estado = null)
     {
         var consulta = db.EscaneosVisibles(usuario);
         if (activoId is { } id) consulta = consulta.Where(e => e.ActivoId == id);
+        if (!string.IsNullOrWhiteSpace(estado))
+        {
+            if (!Enum.TryParse<EstadoEscaneo>(estado.Trim(), true, out var est) || !Enum.IsDefined(est))
+                throw ErrorAplicacion.Validacion("estado", "Use Pendiente, EnCurso, Terminado o Fallido.");
+            consulta = consulta.Where(e => e.Estado == est);
+        }
         return await Consultas.ProyectarEscaneosAsync(db, consulta, Math.Clamp(limite ?? 20, 1, 100), ct);
     }
 
@@ -119,15 +126,6 @@ public sealed class ServicioEscaneos(
             : hallazgos.OrderByDescending(h => h.Severidad).ThenByDescending(h => (int?)h.PrioridadIA ?? 0)
                 .ThenBy(h => h.Nombre);
 
-    private async Task VerificarVisibleAsync(Guid escaneoId, CancellationToken ct)
-    {
-        if (await db.EscaneosVisibles(usuario).AnyAsync(e => e.Id == escaneoId, ct)) return;
-        if (await db.Escaneos.AnyAsync(e => e.Id == escaneoId, ct))
-        {
-            db.RegistrosAuditoria.Add(new RegistroAuditoria(reloj.Ahora, usuario.Id, AccionesAuditoria.AccesoDenegado,
-                ResultadosAuditoria.Denegado, recurso: $"escaneos/{escaneoId}", ipOrigen: usuario.IpOrigen));
-            await db.SaveChangesAsync(ct);
-        }
-        throw ErrorAplicacion.NoEncontrado("el escaneo");
-    }
+    private Task VerificarVisibleAsync(Guid escaneoId, CancellationToken ct) =>
+        db.VerificarEscaneoVisibleAsync(usuario, reloj, escaneoId, ct);
 }

@@ -1,6 +1,7 @@
 using Egida.Application.Abstracciones;
 using Egida.Domain.Activos;
 using Egida.Domain.Alertas;
+using Egida.Domain.Auditoria;
 using Egida.Domain.Escaneos;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,6 +19,23 @@ public static class FiltroAlcance
         usuario.EsAdministrador
             ? db.Escaneos
             : db.Escaneos.Where(e => db.Activos.Any(a => a.Id == e.ActivoId && a.PropietarioId == usuario.Id));
+
+    /// <summary>
+    /// Lanza NoEncontrado si el escaneo no es visible; si existe pero es ajeno, además audita AccesoDenegado
+    /// (FR-004: el recurso ajeno responde igual que uno inexistente).
+    /// </summary>
+    public static async Task VerificarEscaneoVisibleAsync(this IEgidaDbContext db, IUsuarioActual usuario, IReloj reloj,
+        Guid escaneoId, CancellationToken ct)
+    {
+        if (await db.EscaneosVisibles(usuario).AnyAsync(e => e.Id == escaneoId, ct)) return;
+        if (await db.Escaneos.AnyAsync(e => e.Id == escaneoId, ct))
+        {
+            db.RegistrosAuditoria.Add(new RegistroAuditoria(reloj.Ahora, usuario.Id, AccionesAuditoria.AccesoDenegado,
+                ResultadosAuditoria.Denegado, recurso: $"escaneos/{escaneoId}", ipOrigen: usuario.IpOrigen));
+            await db.SaveChangesAsync(ct);
+        }
+        throw ErrorAplicacion.NoEncontrado("el escaneo");
+    }
 
     public static IQueryable<Alerta> AlertasVisibles(this IEgidaDbContext db, IUsuarioActual usuario) =>
         usuario.EsAdministrador ? db.Alertas : db.Alertas.Where(a => a.DestinatarioId == usuario.Id);

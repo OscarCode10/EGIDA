@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { api, ErrorApi } from "../api/cliente";
 import type { Escaneo, Hallazgo, Severidad } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
+import { BotonesReporte } from "../componentes/BotonesReporte";
 import { EstadoCorreo, EstadoEscaneo, InsigniaPerfil } from "../componentes/Insignias";
 import { duracion, fecha } from "../componentes/formato";
 import { TablaHallazgos, type Orden } from "../componentes/TablaHallazgos";
@@ -47,6 +48,7 @@ export function DetalleEscaneo() {
         <div><span className="etiqueta">Solicitado</span>{fecha(e.solicitadoEn)}</div>
         <div><span className="etiqueta">Duración</span>{duracion(e.iniciadoEn, e.finalizadoEn)}</div>
         {e.alerta && <div><span className="etiqueta">Alerta</span><EstadoCorreo estado={e.alerta.estadoEnvio} /></div>}
+        {terminado && <div><span className="etiqueta">Reporte</span><BotonesReporte escaneoId={e.id} /></div>}
       </section>
 
       {(e.estado === "Pendiente" || e.estado === "EnCurso") && (

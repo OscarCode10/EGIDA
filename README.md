@@ -132,6 +132,14 @@ npm run build
 
 El pipeline de CI (`.github/workflows/ci.yml`) ejecuta lo mismo, además de `dotnet list package --vulnerable`, `pip-audit`, CodeQL (C#, Python, JS/TS) y la revisión de dependencias en los pull request.
 
+## Reportes exportables
+
+Cada escaneo **Terminado** se puede exportar desde la página *Reportes* o desde el detalle del escaneo (`GET /api/escaneos/{id}/reporte?formato=csv|pdf`; propietario del activo o Administrador; se audita como `ReporteExportado`).
+
+- **CSV**: UTF-8 con BOM, separador `;` (Excel en español) y protección contra *CSV/formula injection*: las celdas de texto que empiezan por `=`, `+`, `-`, `@`, tabulador o retorno de carro se prefijan con `'`.
+- **PDF**: generado con [QuestPDF](https://www.questpdf.com/). La licencia **Community** se declara explícitamente en `GeneradorPdfQuestPdf` (`QuestPDF.Settings.License = LicenseType.Community`). Es gratuita para uso académico, personas, ONG y empresas con ingresos brutos anuales inferiores a 1 M USD; un uso comercial por encima de ese umbral requiere una licencia de pago (revisar los términos de QuestPDF antes de llevarlo a producción).
+- La web descarga con `fetch` + cabecera `Authorization` + `Blob` (el token nunca viaja en la URL).
+
 ## Limitaciones del escaneo
 
 - **Escaneo autenticado** (opcional por objetivo, `Egida:Escaneo:Objetivos:{i}:Autenticacion`): ÉGIDA inicia sesión a través de ZAP y añade la cabecera `Authorization: Bearer ...` (o `Cookie`) con una regla del *replacer* limitada al origen; la regla se elimina al terminar, también ante error o tiempo excedido. Las credenciales llegan por `.env` (`JUICE_USUARIO`, `JUICE_CONTRASENA`) y solo las recibe el Worker. Si el login falla, el escaneo continúa **sin sesión** y solo queda un aviso en el log del Worker (la interfaz todavía no lo muestra).
@@ -145,5 +153,4 @@ El pipeline de CI (`.github/workflows/ci.yml`) ejecuta lo mismo, además de `dot
 - Cola de trabajos con **Hangfire** en lugar del sondeo de PostgreSQL.
 - **Redis** como backplane de SignalR y caché para escalar horizontalmente.
 - Mostrar en la interfaz el aviso "escaneo sin sesión" cuando falla el login (requiere un campo nuevo en `escaneos`), renovar el token durante escaneos largos e inyectar la sesión en el navegador del spider AJAX (script de autenticación de ZAP).
-- Módulos de **Métricas** y **Reportes** (pendientes en la interfaz).
 - Despliegue en la nube (fuera del alcance del prototipo).

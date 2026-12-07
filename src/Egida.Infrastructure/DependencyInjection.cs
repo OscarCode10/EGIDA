@@ -1,10 +1,12 @@
 using Egida.Application.Abstracciones;
 using Egida.Application.Alertas;
 using Egida.Application.Escaneos;
+using Egida.Application.Reportes;
 using Egida.Domain.Escaneos;
 using Egida.Infrastructure.Comun;
 using Egida.Infrastructure.IA;
 using Egida.Infrastructure.Persistencia;
+using Egida.Infrastructure.Reportes;
 using Egida.Infrastructure.Zap;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -38,6 +40,7 @@ public static class DependencyInjection
         s.AddSingleton<IListaBlancaObjetivos, ListaBlancaObjetivosConfig>();
         s.AddSingleton<IPublicadorEventos, PublicadorEventosPostgres>();
         s.AddSingleton<IColaEscaneos, ColaEscaneosPostgres>();
+        s.AddSingleton<IGeneradorPdfReporte, GeneradorPdfQuestPdf>();
         s.AddScoped<SembradorUsuarios>();
         return s;
     }
