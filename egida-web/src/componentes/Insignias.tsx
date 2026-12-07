@@ -42,8 +42,9 @@ export function EstadoEscaneo({ estado, motivo }: { estado: Estado; motivo?: str
 }
 
 export function EstadoCorreo({ estado }: { estado: EstadoEnvio }) {
-  const texto = { Pendiente: "Correo pendiente", Enviado: "Correo enviado", Fallido: "Correo fallido" }[estado];
-  return <span className={`estado envio-${estado.toLowerCase()}`}>{texto}</span>;
+  const texto = { Pendiente: "Correo pendiente", Enviado: "Correo enviado", Fallido: "Correo fallido", Omitido: "Correo omitido" }[estado];
+  const titulo = estado === "Omitido" ? "El destinatario desactivó las alertas por correo; la alerta solo se muestra en la web." : undefined;
+  return <span className={`estado envio-${estado.toLowerCase()}`} title={titulo}>{texto}</span>;
 }
 
 export function InsigniaPerfil({ perfil }: { perfil: PerfilEscaneo }) {

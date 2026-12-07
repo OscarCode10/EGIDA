@@ -34,6 +34,8 @@ public sealed class GeneradorAlertas(IEgidaDbContext db, IReloj reloj)
         var resumen = $"{altas.Count} hallazgo(s) de severidad Alta en {activo.Nombre}" +
                       (posiblesFp > 0 ? $" ({posiblesFp} marcado(s) por la IA como posible falso positivo)." : ".");
         var alerta = new Alerta(escaneo.Id, propietario.Id, propietario.Correo, altas.Count, posiblesFp, resumen, reloj.Ahora);
+        // Preferencia "recibir alertas por correo" desactivada: la alerta se crea igual (web), sin correo.
+        if (!propietario.RecibirAlertasCorreo) alerta.OmitirEnvio();
         db.Alertas.Add(alerta);
         return alerta;
     }
@@ -124,6 +126,23 @@ public sealed class ServicioEnvioAlertas(
 
         foreach (var alerta in pendientes)
         {
+            // La preferencia pudo cambiar entre la creación y el envío: se respeta la vigente.
+            var recibe = await db.Usuarios.AsNoTracking().Where(u => u.Id == alerta.DestinatarioId)
+                .Select(u => u.RecibirAlertasCorreo).FirstOrDefaultAsync(ct);
+            if (!recibe)
+            {
+                alerta.OmitirEnvio();
+                await db.SaveChangesAsync(ct);
+                var propietarioId = await (from e in db.Escaneos
+                                           join a in db.Activos on e.ActivoId equals a.Id
+                                           where e.Id == alerta.EscaneoId
+                                           select a.PropietarioId).FirstAsync(ct);
+                await eventos.PublicarAsync(TiposEvento.AlertaEnvioActualizado, propietarioId,
+                    new { alertaId = alerta.Id, estadoEnvio = alerta.EstadoEnvio.ToString() }, ct);
+                log.LogInformation("Alerta {Id}: envío omitido por preferencia del destinatario", alerta.Id);
+                continue;
+            }
+
             var escaneo = await db.Escaneos.AsNoTracking().FirstAsync(e => e.Id == alerta.EscaneoId, ct);
             var activo = await db.Activos.AsNoTracking().FirstAsync(a => a.Id == escaneo.ActivoId, ct);
             var hallazgos = await db.Hallazgos.AsNoTracking().Where(h => h.EscaneoId == escaneo.Id).ToListAsync(ct);

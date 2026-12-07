@@ -7,6 +7,9 @@ public enum EstadoEnvio
     Pendiente,
     Enviado,
     Fallido,
+
+    /// <summary>El destinatario desactivó las alertas por correo: la alerta existe y se ve en la web, sin correo.</summary>
+    Omitido,
 }
 
 /// <summary>
@@ -52,6 +55,15 @@ public class Alerta
         CreadaEn = ahora;
         EstadoEnvio = EstadoEnvio.Pendiente;
         ProximoIntentoEn = ahora;
+    }
+
+    /// <summary>No se enviará correo (preferencia del destinatario). Solo desde Pendiente.</summary>
+    public void OmitirEnvio()
+    {
+        if (EstadoEnvio != EstadoEnvio.Pendiente)
+            throw new ExcepcionDominio("transicion_invalida", "Solo se puede omitir el envío de una alerta pendiente.");
+        EstadoEnvio = EstadoEnvio.Omitido;
+        ProximoIntentoEn = null;
     }
 
     public void RegistrarEnvioExitoso(DateTimeOffset ahora)

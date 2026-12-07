@@ -28,6 +28,8 @@ public sealed class FabricaApiEgida : WebApplicationFactory<Program>, IAsyncLife
     public const string ClaveJwt = "clave-ficticia-solo-para-pruebas-egida-0123456789";
     public const string ContrasenaSemilla = "Contrasena-Ficticia-De-Pruebas-1";
     public const string ObjetivoPermitido = "http://juice-shop:3000";
+    public const string UsuarioObjetivoFicticio = "usuario-objetivo-ficticio";
+    public const string ContrasenaObjetivoFicticia = "contrasena-objetivo-ficticia";
     /// <summary>IP de conexión simulada del proxy confiable (TestServer no tiene RemoteIpAddress).</summary>
     public const string IpProxyConfiable = "192.0.2.10";
     /// <summary>Cabecera solo de pruebas que fija la IP de conexión (origen) de la solicitud.</summary>
@@ -62,6 +64,11 @@ public sealed class FabricaApiEgida : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("Semilla:ClienteCorreo", SembradorUsuarios.CorreoCliente);
         builder.UseSetting("Egida:Escaneo:Objetivos:0:Url", ObjetivoPermitido);
         builder.UseSetting("Egida:Escaneo:Objetivos:0:Nombre", "Juice Shop");
+        // Credenciales ficticias: las pruebas de configuración verifican que la API nunca las expone.
+        builder.UseSetting("Egida:Escaneo:Objetivos:0:Autenticacion:UrlLogin", "/rest/user/login");
+        builder.UseSetting("Egida:Escaneo:Objetivos:0:Autenticacion:RutaToken", "authentication.token");
+        builder.UseSetting("Egida:Escaneo:Objetivos:0:Autenticacion:Usuario", UsuarioObjetivoFicticio);
+        builder.UseSetting("Egida:Escaneo:Objetivos:0:Autenticacion:Contrasena", ContrasenaObjetivoFicticia);
         builder.UseSetting("Egida:UrlPublica", "http://egida.pruebas");
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.UseSetting("Egida:ProxiesConfiables:0", IpProxyConfiable + "/32");

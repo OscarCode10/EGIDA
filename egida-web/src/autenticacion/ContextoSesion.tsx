@@ -9,6 +9,8 @@ interface Sesion {
   esAdmin: boolean;
   iniciarSesion: (correo: string, contrasena: string) => Promise<Usuario>;
   cerrarSesion: () => void;
+  /** Refleja en la barra un cambio del propio perfil (p. ej. el nombre). */
+  actualizarUsuario: (cambios: Partial<Usuario>) => void;
 }
 
 const Contexto = createContext<Sesion | null>(null);
@@ -55,9 +57,19 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     return r.usuario;
   }, []);
 
+  const actualizarUsuario = useCallback((cambios: Partial<Usuario>) => {
+    setUsuario((actual) => {
+      if (!actual) return actual;
+      const nuevo = { ...actual, ...cambios };
+      const token = obtenerToken();
+      if (token) guardarSesion(token, JSON.stringify(nuevo));
+      return nuevo;
+    });
+  }, []);
+
   const valor = useMemo(
-    () => ({ usuario, esAdmin: usuario?.rol === "Administrador", iniciarSesion, cerrarSesion }),
-    [usuario, iniciarSesion, cerrarSesion],
+    () => ({ usuario, esAdmin: usuario?.rol === "Administrador", iniciarSesion, cerrarSesion, actualizarUsuario }),
+    [usuario, iniciarSesion, cerrarSesion, actualizarUsuario],
   );
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }

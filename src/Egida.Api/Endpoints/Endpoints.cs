@@ -3,6 +3,7 @@ using Egida.Application.Activos;
 using Egida.Application.Alertas;
 using Egida.Application.Auditoria;
 using Egida.Application.Autenticacion;
+using Egida.Application.Configuracion;
 using Egida.Application.Dashboard;
 using Egida.Application.Escaneos;
 using Egida.Application.Metricas;
@@ -148,6 +149,28 @@ public static class EndpointsEgida
             await s.RestablecerContrasenaAsync(id, body?.Contrasena, ct);
             return Results.NoContent();
         });
+    }
+
+    /// <summary>Mi perfil (cualquier rol) y parámetros de escaneo vigentes (solo Administrador).</summary>
+    public static void MapEndpointsConfiguracion(this IEndpointRouteBuilder app)
+    {
+        var perfil = app.MapGroup("/api/perfil").WithTags("Configuración")
+            .RequireAuthorization(p => p.RequireRole("Cliente", "Administrador"));
+
+        perfil.MapGet("/", async (ServicioPerfil s, CancellationToken ct) => Results.Ok(await s.ObtenerAsync(ct)));
+
+        perfil.MapPut("/", async (DatosPerfil? body, ServicioPerfil s, CancellationToken ct) =>
+            Results.Ok(await s.ActualizarAsync(body ?? new DatosPerfil(null, null), ct)));
+
+        // Misma política de tasa que el login: la contraseña actual no se puede adivinar por fuerza bruta.
+        perfil.MapPut("/contrasena", async (DatosCambioContrasena? body, ServicioPerfil s, CancellationToken ct) =>
+        {
+            await s.CambiarContrasenaAsync(body ?? new DatosCambioContrasena(null, null), ct);
+            return Results.NoContent();
+        }).RequireRateLimiting("login");
+
+        app.MapGet("/api/configuracion/escaneo", (ServicioConfiguracion s) => Results.Ok(s.ObtenerEscaneo()))
+            .RequireAuthorization(p => p.RequireRole("Administrador")).WithTags("Configuración");
     }
 
     internal static string RolesAmbos => Ambos;

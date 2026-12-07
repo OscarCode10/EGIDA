@@ -8,9 +8,9 @@ import { Activos } from "./paginas/Activos";
 import { Alertas } from "./paginas/Alertas";
 import { Auditoria } from "./paginas/Auditoria";
 import { Dashboard } from "./paginas/Dashboard";
+import { Configuracion } from "./paginas/Configuracion";
 import { DetalleEscaneo } from "./paginas/DetalleEscaneo";
 import { Escaneos } from "./paginas/Escaneos";
-import { EnMantenimiento } from "./paginas/EnMantenimiento";
 import { Login } from "./paginas/Login";
 import { MetricasDiferida } from "./paginas/MetricasDiferida";
 import { Reportes } from "./paginas/Reportes";
@@ -38,7 +38,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="reportes" element={<Reportes />} />
               <Route path="auditoria" element={<Auditoria />} />
               <Route path="usuarios" element={<SoloAdministrador><Usuarios /></SoloAdministrador>} />
-              <Route path="configuracion" element={<EnMantenimiento titulo="Configuración" descripcion="Preferencias de notificación, perfil y parámetros de escaneo." />} />
+              <Route path="configuracion" element={<Configuracion />} />
               <Route path="*" element={<p>Página no encontrada.</p>} />
             </Route>
           </Routes>

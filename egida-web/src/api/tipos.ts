@@ -4,7 +4,7 @@ export type Rol = "Administrador" | "Cliente";
 export type Severidad = "Alta" | "Media" | "Baja" | "Informativa";
 export type PrioridadIA = "Alta" | "Media" | "Baja";
 export type EstadoEscaneo = "Pendiente" | "EnCurso" | "Terminado" | "Fallido";
-export type EstadoEnvio = "Pendiente" | "Enviado" | "Fallido";
+export type EstadoEnvio = "Pendiente" | "Enviado" | "Fallido" | "Omitido";
 export type PerfilEscaneo = "Rapido" | "Completo";
 
 /** GET /api/escaneos/perfiles: el Completo solo está disponible si su carril está habilitado. */
@@ -160,4 +160,32 @@ export interface UsuarioAdmin {
   recibirAlertasCorreo: boolean;
   creadoEn: string;
   bloqueadoHasta: string | null;
+}
+
+export interface PerfilUsuario {
+  id: string;
+  nombre: string;
+  correo: string;
+  rol: Rol;
+  recibirAlertasCorreo: boolean;
+}
+
+export interface ConfiguracionEscaneo {
+  completoHabilitado: boolean;
+  perfiles: {
+    perfil: PerfilEscaneo;
+    disponible: boolean;
+    tiempoMaximoMinutos: number;
+    politica: string;
+    reglasActivas: string;
+    reglasExcluidas: string;
+    intensidadAtaque: string;
+    spiderAjax: boolean;
+    escaneoActivo: boolean;
+    segundosSpider: number;
+    segundosSpiderAjax: number;
+    segundosEscaneoActivo: number;
+    segundosPasivo: number;
+  }[];
+  objetivos: { nombre: string; url: string; urlsSemilla: number; usarSpiderAjax: boolean; autenticado: boolean; tipoAutenticacion: string | null }[];
 }

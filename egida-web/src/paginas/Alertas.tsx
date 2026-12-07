@@ -13,7 +13,11 @@ export function Alertas() {
   return (
     <>
       <h1>{esAdmin ? "Alertas de la plataforma" : "Mis alertas"}</h1>
-      <p className="tenue">Se genera una alerta por correo cuando un escaneo termina con al menos un hallazgo de severidad Alta.</p>
+      <p className="tenue">
+        Se genera una alerta cuando un escaneo termina con al menos un hallazgo de severidad Alta. Si el destinatario
+        desactivó las alertas por correo (en <Link to="/configuracion">Configuración</Link>), la alerta aparece aquí con
+        el estado «Correo omitido» y no se envía.
+      </p>
       <section className="tarjeta">
         {isLoading ? (
           <p className="tenue">Cargando…</p>

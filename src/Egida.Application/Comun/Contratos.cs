@@ -76,3 +76,16 @@ public sealed record MetricasDto(DateTimeOffset? Desde, DateTimeOffset? Hasta, C
 
 public sealed record UsuarioAdminDto(Guid Id, string Nombre, string Correo, string Rol, bool Activo,
     bool RecibirAlertasCorreo, DateTimeOffset CreadoEn, DateTimeOffset? BloqueadoHasta);
+
+public sealed record PerfilUsuarioDto(Guid Id, string Nombre, string Correo, string Rol, bool RecibirAlertasCorreo);
+
+public sealed record PerfilEscaneoConfigDto(string Perfil, bool Disponible, int TiempoMaximoMinutos, string Politica,
+    string ReglasActivas, string ReglasExcluidas, string IntensidadAtaque, bool SpiderAjax, bool EscaneoActivo,
+    int SegundosSpider, int SegundosSpiderAjax, int SegundosEscaneoActivo, int SegundosPasivo);
+
+/// <summary>Objetivo permitido SIN secretos: nunca expone usuario, contraseña, cuerpo de login ni tokens.</summary>
+public sealed record ObjetivoConfigDto(string Nombre, string Url, int UrlsSemilla, bool UsarSpiderAjax,
+    bool Autenticado, string? TipoAutenticacion);
+
+public sealed record ConfiguracionEscaneoDto(bool CompletoHabilitado, IReadOnlyList<PerfilEscaneoConfigDto> Perfiles,
+    IReadOnlyList<ObjetivoConfigDto> Objetivos);
