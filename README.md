@@ -132,6 +132,28 @@ npm run build
 
 El pipeline de CI (`.github/workflows/ci.yml`) ejecuta lo mismo, además de `dotnet list package --vulnerable`, `pip-audit`, CodeQL (C#, Python, JS/TS) y la revisión de dependencias en los pull request.
 
+## Módulos de la web
+
+| Página | Quién | Qué hace |
+|---|---|---|
+| Auditoría | Cliente (lo suyo) y Administrador (todo) | Registro de seguridad paginado con filtros por fechas, acción, resultado y correo (`GET /api/auditoria`). |
+| Métricas | Cliente (lo suyo) y Administrador (global) | Gráficas (Recharts) por severidad, categoría OWASP A01–A10, evolución por escaneo, duración por perfil, Prioridad IA y % de posibles falsos positivos (`GET /api/metricas`). |
+| Reportes | Propietario y Administrador | Descarga CSV/PDF de escaneos terminados (ver abajo). |
+| Usuarios | Solo Administrador | Alta, edición de nombre y rol, activar/desactivar y restablecer contraseña (`/api/usuarios`). |
+| Configuración | Todos | Nombre, cambio de contraseña y preferencia "recibir alertas por correo"; el Administrador ve además los parámetros de escaneo vigentes en solo lectura (sin credenciales). |
+
+### Usuarios y sesiones
+
+- Contraseñas creadas o cambiadas en la web: 12–128 caracteres con mayúscula, minúscula y dígito.
+- Un administrador no puede desactivarse ni quitarse el rol a sí mismo, y nunca quedan 0 administradores activos (409 `operacion_sobre_si_mismo` / `ultimo_administrador`).
+- Un usuario desactivado recibe el mismo mensaje genérico que con credenciales inválidas (auditado como `Denegado`).
+- **Revocación de tokens**: en cada solicitud autenticada la API comprueba que la cuenta siga activa y que el rol del token sea el vigente (`VerificadorSesiones`, en `JwtBearerEvents.OnTokenValidated`). El estado se cachea 30 s en memoria y se invalida al desactivar, activar o cambiar el rol, así que con una sola instancia de la API el efecto es inmediato; con varias instancias tardaría como máximo 30 s (habría que usar una caché distribuida). Las conexiones SignalR ya abiertas no se cierran solas: solo se rechaza la siguiente reconexión.
+- La migración `UsuariosActivoPreferencias` agrega `usuarios.activo` y `usuarios.recibir_alertas_correo` (DEFAULT `true`); la API la aplica sola al arrancar.
+
+### Alertas sin correo
+
+Si un usuario desactiva "recibir alertas por correo", sus alertas se siguen creando y se ven en la web con el estado **Correo omitido** (`EstadoEnvio.Omitido`); el Worker no las envía. Si la preferencia cambia antes del envío, se respeta la vigente.
+
 ## Reportes exportables
 
 Cada escaneo **Terminado** se puede exportar desde la página *Reportes* o desde el detalle del escaneo (`GET /api/escaneos/{id}/reporte?formato=csv|pdf`; propietario del activo o Administrador; se audita como `ReporteExportado`).

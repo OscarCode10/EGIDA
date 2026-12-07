@@ -13,7 +13,7 @@ Las entidades viven en `Egida.Domain` (sin dependencias externas). La persistenc
 | `Severidad` | `Informativa` = 0, `Baja` = 1, `Media` = 2, `Alta` = 3 | Desde `riskcode` de ZAP; el orden numérico permite ordenar |
 | `PrioridadIA` | `Baja` = 1, `Media` = 2, `Alta` = 3 | Rotulada siempre "Prioridad IA" en la UI |
 | `EstadoAnalisisIA` | `Pendiente`, `Analizado` | "análisis IA pendiente" en la UI |
-| `EstadoEnvio` | `Pendiente`, `Enviado`, `Fallido` | Estado del correo de una Alerta |
+| `EstadoEnvio` | `Pendiente`, `Enviado`, `Fallido`, `Omitido` | Estado del correo de una Alerta (`Omitido`: el destinatario desactivó las alertas por correo) |
 | `OrigenCategoriaOwasp` | `EtiquetaZap2025`, `EtiquetaZap2021`, `TablaCwe`, `PorDefecto` | Trazabilidad de la regla de mapeo (R3) |
 
 ## Usuario (`usuarios`)
@@ -28,6 +28,12 @@ Las entidades viven en `Egida.Domain` (sin dependencias externas). La persistenc
 | `intentos_fallidos` | int | ≥ 0; se reinicia con un login exitoso |
 | `bloqueado_hasta` | DateTimeOffset? | si es > ahora, el login se rechaza (FR-005) |
 | `creado_en` | DateTimeOffset | |
+| `activo` | bool | NOT NULL, DEFAULT `true` (migración `UsuariosActivoPreferencias`). Propiedad `EstaActivo`. Inactivo → login rechazado con el mensaje genérico y tokens vigentes revocados (FR-041) |
+| `recibir_alertas_correo` | bool | NOT NULL, DEFAULT `true`. Si es `false`, las alertas se crean con `estado_envio = Omitido` (FR-045) |
+
+El DEFAULT `true` vive solo en la migración (para las filas existentes); el modelo de EF no declara `HasDefaultValue` para que un `false` explícito nunca se sustituya por el valor por defecto de la BD.
+
+**Reglas de gestión** (FR-038 a FR-040): el correo es único; la contraseña inicial o nueva cumple `PoliticaContrasenas` (12–128 caracteres, mayúscula, minúscula y dígito); un administrador no puede desactivarse ni quitarse el rol a sí mismo, y siempre debe quedar al menos un administrador activo. Restablecer la contraseña levanta el bloqueo.
 
 **Regla de bloqueo**: un login fallido incrementa `intentos_fallidos`. Al llegar a 5, `bloqueado_hasta = ahora + 15 min` e `intentos_fallidos = 0`. Mientras haya bloqueo, el mensaje sigue siendo genérico.
 
@@ -132,6 +138,7 @@ Las entidades viven en `Egida.Domain` (sin dependencias externas). La persistenc
 
 - Se crea solo si el escaneo termina con ≥ 1 hallazgo `Alta` (FR-027).
 - Estados: `Pendiente` →(envío OK)→ `Enviado`. `Pendiente` →(3 fallos)→ `Fallido`. Cada fallo intermedio deja `Pendiente`, incrementa `intentos_envio` y fija `proximo_intento_en`.
+- `Pendiente` →(destinatario con `recibir_alertas_correo = false`, al crearla o antes de enviarla)→ `Omitido` (sin `proximo_intento_en`; el Worker no la procesa). La alerta sigue visible en la web.
 
 ## RegistroAuditoria (`registros_auditoria`)
 
@@ -141,12 +148,12 @@ Las entidades viven en `Egida.Domain` (sin dependencias externas). La persistenc
 | `fecha` | DateTimeOffset | |
 | `usuario_id` | Guid? | nulo si el login falla con un correo inexistente |
 | `correo_intentado` | texto(254)? | solo en eventos de login |
-| `accion` | texto(60) | `LoginExitoso`, `LoginFallido`, `CuentaBloqueada`, `ActivoRegistrado`, `EscaneoSolicitado`, `EscaneoSolicitadoPorAdmin`, `ResultadoEscaneoConsultado`, `AccesoDenegado` |
-| `recurso` | texto(200)? | p. ej. `escaneos/{id}` |
+| `accion` | texto(60) | `LoginExitoso`, `LoginFallido`, `CuentaBloqueada`, `ActivoRegistrado`, `EscaneoSolicitado`, `EscaneoSolicitadoPorAdmin`, `ResultadoEscaneoConsultado`, `AccesoDenegado`, `ReporteExportado`, `UsuarioCreado`, `UsuarioEditado`, `UsuarioActivado`, `UsuarioDesactivado`, `ContrasenaRestablecida`, `ContrasenaCambiada`, `PerfilActualizado`, `PreferenciasActualizadas` |
+| `recurso` | texto(200)? | p. ej. `escaneos/{id}`, `escaneos/{id}/reporte.pdf`, `usuarios/{id}`, `perfil/contrasena` |
 | `resultado` | texto(20) | `Exito`, `Fallo`, `Denegado` |
 | `ip_origen` | texto(45)? | |
 
-Solo se inserta, nunca se modifica (principio I). Sin datos personales reales (principio II).
+Solo se inserta, nunca se modifica (principio I). Consulta: `GET /api/auditoria` (Cliente: solo `usuario_id` = él; Administrador: todo), índice por `fecha`. Sin datos personales reales (principio II).
 
 ## Diagrama de relaciones
 

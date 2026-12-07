@@ -319,6 +319,57 @@ description: "Lista de tareas del prototipo demostrable de ÉGIDA"
 
 ---
 
+## Fase 11: Módulos de gestión (Auditoría, Métricas, Reportes, Usuarios, Configuración) — FR-035 a FR-047
+
+**Objetivo**: reemplazar los cinco placeholders "En mantenimiento" de la web por módulos funcionales, con autorización por rol en el servidor, aislamiento entre clientes y auditoría.
+
+**Nota**: el código sigue la estructura consolidada (un `ServicioX.cs` por módulo, endpoints en `Endpoints.cs`).
+
+### Auditoría (FR-035)
+
+- [X] T146 [P] Pruebas de aplicación en `tests/Egida.Application.Tests/Auditoria/ConsultarAuditoriaTests.cs`: alcance Cliente/Admin, orden desc, filtros, paginación (máx. 100) y validaciones
+- [X] T147 [P] Pruebas de API en `tests/Egida.Api.Tests/Auditoria/AuditoriaTests.cs`: aislamiento entre clientes (incluso filtrando por correo ajeno), filtros, 400 y 401
+- [X] T148 `ServicioAuditoria` (`src/Egida.Application/Auditoria/`), `GET /api/auditoria`, `PaginaDto<T>`, nuevas constantes de `AccionesAuditoria` (`Todas`) y `ResultadosAuditoria.Todos`
+- [X] T149 Página `egida-web/src/paginas/Auditoria.tsx` (filtros, tabla, resultado con color) y componente `Paginacion.tsx`
+
+### Métricas (FR-036)
+
+- [X] T150 [P] Pruebas de aplicación en `tests/Egida.Application.Tests/Metricas/ObtenerMetricasTests.cs`
+- [X] T151 [P] Pruebas de API en `tests/Egida.Api.Tests/Metricas/MetricasTests.cs` (aislamiento entre clientes)
+- [X] T152 `ServicioMetricas` (`src/Egida.Application/Metricas/`) y `GET /api/metricas`
+- [X] T153 Página `Metricas.tsx` con Recharts 3 (React 19), `Grafica.tsx` accesible (tabla equivalente para lectores de pantalla, estado vacío) y carga diferida (`MetricasDiferida.tsx`)
+
+### Reportes (FR-037)
+
+- [X] T154 [P] Pruebas de aplicación en `tests/Egida.Application.Tests/Reportes/ExportarReporteTests.cs`: CSV con BOM, `;` y neutralización de fórmulas, nombre saneado, 404/409/400 y auditoría
+- [X] T155 [P] Pruebas de API en `tests/Egida.Api.Tests/Reportes/ReportesTests.cs`: cabeceras de descarga, PDF real (`%PDF`), aislamiento y filtro `estado`
+- [X] T156 `ServicioReportes` + `GeneradorCsvReporte` (Application), `GeneradorPdfQuestPdf` (Infrastructure, licencia Community explícita), `GET /api/escaneos/{id}/reporte`, filtro `estado` en `GET /api/escaneos`, `VerificarEscaneoVisibleAsync` compartido
+- [X] T157 Página `Reportes.tsx`, `BotonesReporte.tsx` (fetch + Authorization + Blob) en Reportes y `DetalleEscaneo.tsx`; sección de licencia en `README.md`
+
+### Usuarios (FR-038 a FR-041)
+
+- [X] T158 [P] Pruebas de dominio en `tests/Egida.Domain.Tests/UsuariosGestionTests.cs` (estado, preferencias, `PoliticaContrasenas`)
+- [X] T159 [P] Pruebas de aplicación en `tests/Egida.Application.Tests/Usuarios/GestionUsuariosTests.cs` (auto-desactivación, último administrador, invalidación de sesiones, login inactivo)
+- [X] T160 [P] Pruebas de API en `tests/Egida.Api.Tests/Usuarios/UsuariosTests.cs` (403 para Cliente, revocación del token al desactivar o cambiar el rol)
+- [X] T161 Migración `UsuariosActivoPreferencias` (`activo`, `recibir_alertas_correo`, DEFAULT true), `Usuario` (`EstaActivo`, `RecibirAlertasCorreo`, `Activar/Desactivar/CambiarNombre/CambiarRol/Desbloquear`), `PoliticaContrasenas`, `ServicioUsuarios`, `/api/usuarios`, login de cuenta inactiva, `VerificadorSesiones` (JwtBearer `OnTokenValidated` + `IMemoryCache` 30 s + `IEstadoSesiones.Invalidar`)
+- [X] T162 Página `Usuarios.tsx` con modales `<dialog>` (`Modal.tsx`), `SoloAdministrador` en la ruta y menú solo para el Administrador
+
+### Configuración (FR-042 a FR-046)
+
+- [X] T163 [P] Pruebas de dominio en `tests/Egida.Domain.Tests/AlertaOmitidaTests.cs`
+- [X] T164 [P] Pruebas de aplicación en `tests/Egida.Application.Tests/Alertas/AlertasOmitidasTests.cs` (creación como Omitido y cambio de preferencia antes del envío)
+- [X] T165 [P] Pruebas de aplicación en `tests/Egida.Application.Tests/Configuracion/PerfilYConfiguracionTests.cs` (configuración sin credenciales)
+- [X] T166 [P] Pruebas de API en `tests/Egida.Api.Tests/Configuracion/ConfiguracionTests.cs` (credenciales ficticias en `FabricaApiEgida` que nunca deben aparecer)
+- [X] T167 `EstadoEnvio.Omitido` + `Alerta.OmitirEnvio`, `GeneradorAlertas`/`ServicioEnvioAlertas` respetan la preferencia, `ServicioPerfil` y `ServicioConfiguracion` (`/api/perfil`, `/api/perfil/contrasena` con rate limit, `/api/configuracion/escaneo`), parte no secreta del objetivo en el ancla `x-objetivos` de `docker-compose.yml`
+- [X] T168 Página `Configuracion.tsx`, "Correo omitido" en Alertas, `actualizarUsuario` en la sesión y eliminación de `EnMantenimiento.tsx`
+
+### Cierre
+
+- [X] T169 Actualizar `spec.md`, `contracts/api-rest.md`, `data-model.md`, `README.md` y `.claude/contexto/arquitectura.md`
+- [X] T170 Validación local con `docker compose up -d --build` (modo base, sin túnel): login admin/cliente, auditoría con alcance, métricas con datos, descarga CSV/PDF, alta/desactivación de usuario de prueba con revocación del token y alerta `Omitido`
+
+---
+
 ## Dependencias y orden de ejecución
 
 ### Dependencias entre fases

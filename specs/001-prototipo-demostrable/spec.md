@@ -18,6 +18,12 @@
 - P: ¿El administrador solo consulta o también opera sobre activos de clientes? → R: Consulta todo y además puede lanzar escaneos sobre activos de cualquier cliente; la alerta va al cliente dueño del activo.
 - Nota de planificación (2026-11-08): FR-018 pasa de "solo pasivo" a "perfil demo acotado con pruebas activas limitadas". Un escaneo solo pasivo no produce hallazgos de severidad Alta en el sitio de pruebas, y sin ellos la historia 5 no se puede demostrar. Ver [research.md](./research.md) R1.
 
+### Sesión 2026-12-06 (fase 11: módulos de gestión)
+
+- P: ¿Se implementan los módulos que la web mostraba "En mantenimiento"? → R: Sí, todos: Auditoría, Métricas, Reportes (CSV/PDF), Usuarios (solo Administrador) y Configuración. Los reportes exportables y la gestión de usuarios por el Administrador salen de "fuera de alcance"; el autorregistro y la recuperación de contraseña por correo siguen fuera.
+- P: ¿Qué pasa con las sesiones de un usuario desactivado? → R: Sus tokens dejan de aceptarse (verificación del estado de la cuenta en cada solicitud, con caché de 30 s invalidada al cambiar).
+- P: ¿Qué pasa si el usuario no quiere correos? → R: La alerta se crea y se ve en la web con estado "Correo omitido"; no se envía correo.
+
 ## Escenarios de usuario y pruebas *(obligatorio)*
 
 ### Historia de usuario 1 - Inicio de sesión con roles (Prioridad: P1)
@@ -220,13 +226,29 @@ El administrador ve los activos y escaneos de todos los clientes, con el cliente
 - **FR-033**: Todos los datos precargados (usuarios, activos de ejemplo, datos de entrenamiento de la IA) DEBEN ser sintéticos. NO DEBE existir ningún dato personal real.
 - **FR-034**: Todo el sistema, incluido el sitio objetivo de pruebas y la bandeja de correo de pruebas, DEBE poder levantarse en un equipo local con un solo comando, y los usuarios semilla DEBEN crearse automáticamente al iniciar.
 
+**Módulos de gestión (fase 11)**
+
+- **FR-035**: Todo usuario DEBE poder consultar el registro de auditoría, paginado (máx. 100 por página), ordenado por fecha descendente y filtrable por rango de fechas, acción, resultado y correo. El Cliente DEBE ver solo sus propios registros; el Administrador, todos.
+- **FR-036**: El sistema DEBE mostrar métricas en gráficas, con el alcance del rol y un rango de fechas opcional: hallazgos por severidad, por categoría OWASP Top 10:2025 (A01–A10), evolución por escaneo terminado, duración promedio por perfil, distribución de Prioridad IA y porcentaje de posibles falsos positivos. Los colores de severidad DEBEN coincidir con los de la interfaz y debe existir un estado vacío.
+- **FR-037**: El propietario del activo y el Administrador DEBEN poder exportar un escaneo **terminado** en CSV (UTF-8 con BOM, separador `;`, protegido contra inyección de fórmulas) y en PDF (en español, con datos del activo/escaneo/perfil, resumen por severidad y tabla de hallazgos con categoría OWASP, Prioridad IA, posible falso positivo y recomendación). Cada exportación DEBE auditarse.
+- **FR-038**: El Administrador DEBE poder listar (con filtros), crear (nombre, correo único, rol y contraseña inicial), editar (nombre y rol), activar/desactivar usuarios y restablecer su contraseña. El Cliente NO DEBE tener acceso (403 en el servidor).
+- **FR-039**: Las contraseñas creadas o cambiadas en la plataforma DEBEN tener entre 12 y 128 caracteres con al menos una mayúscula, una minúscula y un dígito.
+- **FR-040**: Un administrador NO DEBE poder desactivarse ni quitarse el rol a sí mismo, y el sistema NUNCA DEBE quedar sin administradores activos (409 con código explicativo).
+- **FR-041**: Un usuario desactivado NO DEBE poder iniciar sesión (mismo mensaje genérico de FR-005, auditado como denegado) y sus sesiones vigentes DEBEN dejar de funcionar; lo mismo ocurre con un token cuyo rol ya no coincide con el vigente.
+- **FR-042**: Todo usuario DEBE poder editar su nombre y cambiar su contraseña (indicando la actual y cumpliendo FR-039).
+- **FR-043**: Todo usuario DEBE poder activar o desactivar la recepción de alertas por correo.
+- **FR-044**: Las acciones de los módulos de gestión (exportar reporte, crear/editar/activar/desactivar usuario, restablecer o cambiar contraseña, cambiar perfil o preferencias) DEBEN registrarse en la auditoría, incluidos los rechazos por las reglas de FR-040.
+- **FR-045**: Si el destinatario desactivó las alertas por correo, la alerta DEBE crearse y mostrarse en la plataforma con estado de envío "Omitido", sin enviar correo.
+- **FR-046**: El Administrador DEBE poder consultar, en solo lectura, los parámetros de escaneo vigentes (perfiles, tiempos, si el Completo está habilitado y objetivos permitidos con su configuración de spider AJAX y autenticación), sin exponer nunca credenciales ni tokens.
+- **FR-047**: El menú NO DEBE mostrar al Cliente las secciones exclusivas del Administrador; la restricción real la aplica siempre el servidor.
+
 ### Entidades clave
 
-- **Usuario**: persona que accede a la plataforma. Atributos: nombre, correo, credencial protegida, rol (Administrador o Cliente), estado de bloqueo.
+- **Usuario**: persona que accede a la plataforma. Atributos: nombre, correo, credencial protegida, rol (Administrador o Cliente), estado de bloqueo, activo/inactivo y preferencia de recibir alertas por correo.
 - **Activo**: sitio web registrado por un Cliente para monitorear. Atributos: nombre, URL, propietario (Cliente), fecha de registro. Un Cliente tiene muchos Activos.
 - **Escaneo**: ejecución de un análisis sobre un Activo. Atributos: activo, lanzado por (Usuario), estado (pendiente, en curso, terminado, fallido), fecha de solicitud, inicio y fin, motivo de fallo. Un Activo tiene muchos Escaneos.
 - **Hallazgo**: vulnerabilidad detectada en un Escaneo. Atributos: nombre, descripción, severidad, categoría OWASP Top 10, URL afectada, recomendación, y resultado de IA (Prioridad IA: Alta/Media/Baja, probabilidad de falso positivo, justificación, estado del análisis: analizado o pendiente). Un Escaneo tiene muchos Hallazgos.
-- **Alerta**: aviso generado cuando un Escaneo termina con hallazgos de severidad Alta. Atributos: escaneo, destinatario, fecha, resumen, estado de envío del correo (pendiente, enviado, fallido) e intentos.
+- **Alerta**: aviso generado cuando un Escaneo termina con hallazgos de severidad Alta. Atributos: escaneo, destinatario, fecha, resumen, estado de envío del correo (pendiente, enviado, fallido u omitido) e intentos.
 - **Registro de auditoría**: evento de seguridad. Atributos: usuario (si aplica), acción, recurso, resultado, fecha y hora, origen.
 
 ## Criterios de éxito *(obligatorio)*
@@ -254,4 +276,4 @@ El administrador ve los activos y escaneos de todos los clientes, con el cliente
 - No se edita ni elimina un activo en el prototipo; basta con registrarlo y consultarlo.
 - El modelo de IA inicial se entrena con un conjunto pequeño de hallazgos sintéticos etiquetados. Medir la reducción de falsos positivos (>30 %) queda para una fase posterior, cuando se defina el dataset con el director.
 - La interfaz es web para escritorio; el soporte móvil no es requisito del prototipo.
-- Fuera de alcance: registro de usuarios, recuperación de contraseña, MFA, verificación de propiedad de dominios, escaneos programados, umbrales configurables, reportes exportables (PDF/CSV), métricas de infraestructura (CPU/RAM), CVSS completo, MITRE ATT&CK, reentrenamiento continuo de la IA y despliegue en la nube.
+- Fuera de alcance: autorregistro de usuarios (las cuentas las crea el Administrador, FR-038), recuperación de contraseña por correo (el Administrador puede restablecerla), MFA, verificación de propiedad de dominios, escaneos programados, umbrales configurables, métricas de infraestructura (CPU/RAM), CVSS completo, MITRE ATT&CK, reentrenamiento continuo de la IA y despliegue en la nube.
