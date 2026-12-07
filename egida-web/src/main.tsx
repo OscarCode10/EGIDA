@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ProveedorSesion, RutaProtegida } from "./autenticacion/ContextoSesion";
+import { ProveedorSesion, RutaProtegida, SoloAdministrador } from "./autenticacion/ContextoSesion";
 import { Layout } from "./componentes/Layout";
 import { Activos } from "./paginas/Activos";
 import { Alertas } from "./paginas/Alertas";
@@ -14,6 +14,7 @@ import { EnMantenimiento } from "./paginas/EnMantenimiento";
 import { Login } from "./paginas/Login";
 import { MetricasDiferida } from "./paginas/MetricasDiferida";
 import { Reportes } from "./paginas/Reportes";
+import { Usuarios } from "./paginas/Usuarios";
 import "./estilos.css";
 
 const clienteConsultas = new QueryClient({
@@ -36,7 +37,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="metricas" element={<MetricasDiferida />} />
               <Route path="reportes" element={<Reportes />} />
               <Route path="auditoria" element={<Auditoria />} />
-              <Route path="usuarios" element={<EnMantenimiento titulo="Usuarios" descripcion="Alta, edición y desactivación de cuentas de clientes y administradores." />} />
+              <Route path="usuarios" element={<SoloAdministrador><Usuarios /></SoloAdministrador>} />
               <Route path="configuracion" element={<EnMantenimiento titulo="Configuración" descripcion="Preferencias de notificación, perfil y parámetros de escaneo." />} />
               <Route path="*" element={<p>Página no encontrada.</p>} />
             </Route>

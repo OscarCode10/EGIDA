@@ -111,3 +111,12 @@ public interface IPublicadorEventos
     /// <summary>Publica un aviso de invalidación para el propietario del activo y los administradores.</summary>
     Task PublicarAsync(string tipo, Guid propietarioId, object datos, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Caché del estado de las cuentas que la API consulta en cada solicitud autenticada (activo y rol vigentes).
+/// Los casos de uso la invalidan al desactivar, reactivar o cambiar el rol para que surta efecto de inmediato.
+/// </summary>
+public interface IEstadoSesiones
+{
+    void Invalidar(Guid usuarioId);
+}

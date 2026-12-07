@@ -7,6 +7,7 @@ using Egida.Application.Dashboard;
 using Egida.Application.Escaneos;
 using Egida.Application.Metricas;
 using Egida.Application.Reportes;
+using Egida.Application.Usuarios;
 
 namespace Egida.Api.Endpoints;
 
@@ -21,6 +22,10 @@ public static class EndpointsEgida
 
     /// <summary>Cuerpo opcional de POST /api/activos/{id}/escaneos; sin cuerpo o sin perfil = Rapido.</summary>
     public sealed record SolicitudEscaneo(string? Perfil);
+
+    public sealed record SolicitudEstadoUsuario(bool? Activo);
+
+    public sealed record SolicitudContrasena(string? Contrasena);
 
     public static void MapEndpointsAutenticacion(this IEndpointRouteBuilder app)
     {
@@ -113,6 +118,37 @@ public static class EndpointsEgida
         app.MapGet("/api/metricas", async (DateTimeOffset? desde, DateTimeOffset? hasta, ServicioMetricas s,
                     CancellationToken ct) => Results.Ok(await s.ObtenerAsync(desde, hasta, ct)))
             .RequireAuthorization(p => p.RequireRole("Cliente", "Administrador")).WithTags("Métricas");
+
+    /// <summary>Gestión de usuarios: solo Administrador (el Cliente recibe 403).</summary>
+    public static void MapEndpointsUsuarios(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/usuarios").WithTags("Usuarios")
+            .RequireAuthorization(p => p.RequireRole("Administrador"));
+
+        g.MapGet("/", async (string? rol, bool? activo, string? busqueda, ServicioUsuarios s, CancellationToken ct) =>
+            Results.Ok(await s.ListarAsync(rol, activo, busqueda, ct)));
+
+        g.MapPost("/", async (DatosUsuarioNuevo? body, ServicioUsuarios s, CancellationToken ct) =>
+        {
+            var u = await s.CrearAsync(body ?? new DatosUsuarioNuevo(null, null, null, null), ct);
+            return Results.Created($"/api/usuarios/{u.Id}", u);
+        });
+
+        g.MapPut("/{id:guid}", async (Guid id, DatosEdicionUsuario? body, ServicioUsuarios s, CancellationToken ct) =>
+            Results.Ok(await s.EditarAsync(id, body ?? new DatosEdicionUsuario(null, null), ct)));
+
+        g.MapPut("/{id:guid}/estado", async (Guid id, SolicitudEstadoUsuario? body, ServicioUsuarios s,
+            CancellationToken ct) => body?.Activo is { } activo
+            ? Results.Ok(await s.CambiarEstadoAsync(id, activo, ct))
+            : throw Application.Comun.ErrorAplicacion.Validacion("activo", "Indique true o false."));
+
+        g.MapPut("/{id:guid}/contrasena", async (Guid id, SolicitudContrasena? body, ServicioUsuarios s,
+            CancellationToken ct) =>
+        {
+            await s.RestablecerContrasenaAsync(id, body?.Contrasena, ct);
+            return Results.NoContent();
+        });
+    }
 
     internal static string RolesAmbos => Ambos;
 }

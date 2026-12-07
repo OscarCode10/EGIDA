@@ -408,6 +408,10 @@ namespace Egida.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creado_en");
 
+                    b.Property<bool>("EstaActivo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
                     b.Property<string>("HashContrasena")
                         .IsRequired()
                         .HasColumnType("text")
@@ -422,6 +426,10 @@ namespace Egida.Infrastructure.Persistencia.Migraciones
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("nombre");
+
+                    b.Property<bool>("RecibirAlertasCorreo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("recibir_alertas_correo");
 
                     b.Property<string>("Rol")
                         .IsRequired()

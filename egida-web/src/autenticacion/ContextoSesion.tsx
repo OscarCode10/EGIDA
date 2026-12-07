@@ -80,3 +80,17 @@ export function RutaProtegida({ children }: { children: ReactNode }) {
   }
   return <>{children}</>;
 }
+
+/** Rutas solo para Administrador. Es solo UX: la API exige el rol en el servidor (403). */
+export function SoloAdministrador({ children }: { children: ReactNode }) {
+  const { esAdmin } = useSesion();
+  if (!esAdmin) {
+    return (
+      <section className="sin-permiso">
+        <h1>Acceso restringido</h1>
+        <p className="tenue">Esta sección solo está disponible para el Administrador.</p>
+      </section>
+    );
+  }
+  return <>{children}</>;
+}

@@ -193,3 +193,17 @@ input:focus, select:focus { outline: 2px solid #93c5fd; border-color: var(--prim
 /* Reportes */
 .botones-reporte { display: inline-flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
 .botones-reporte .boton-claro { padding: .35rem .7rem; }
+
+/* Usuarios y modales */
+.modal { border: 0; border-radius: 14px; padding: 1.25rem 1.5rem; width: min(480px, 92vw); box-shadow: 0 20px 50px rgba(15, 23, 42, .25); }
+.modal::backdrop { background: rgba(15, 23, 42, .45); }
+.modal header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .75rem; }
+.modal header h2 { margin: 0; }
+.formulario-modal { display: flex; flex-direction: column; gap: .9rem; }
+.formulario-modal p { margin: 0; }
+.botones-modal { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .25rem; }
+.fila-inactiva td { color: var(--tenue); }
+.rol-insignia-admin { background: #fef3c7; color: #78350f; }
+.rol-insignia-cliente { background: #e0f2fe; color: #0369a1; }
+.enlace:disabled { color: var(--tenue); cursor: not-allowed; text-decoration: none; }
+.sin-permiso { max-width: 520px; margin: 3rem auto; text-align: center; }

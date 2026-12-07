@@ -150,3 +150,14 @@ export interface Metricas {
     porcentajePosiblesFp: number;
   };
 }
+
+export interface UsuarioAdmin {
+  id: string;
+  nombre: string;
+  correo: string;
+  rol: Rol;
+  activo: boolean;
+  recibirAlertasCorreo: boolean;
+  creadoEn: string;
+  bloqueadoHasta: string | null;
+}

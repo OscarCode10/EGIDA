@@ -30,6 +30,10 @@ public sealed class EgidaDbContext(DbContextOptions<EgidaDbContext> opciones) : 
             e.HasIndex(x => x.Correo).IsUnique();
             e.Property(x => x.HashContrasena).IsRequired();
             e.Property(x => x.Rol).HasConversion<string>().HasMaxLength(20);
+            // Sin HasDefaultValue en el modelo (con bool, EF omitiría "false" al insertar y aplicaría el default
+            // de la BD); el DEFAULT true solo está en la migración para las filas existentes.
+            e.Property(x => x.EstaActivo).HasColumnName("activo");
+            e.Property(x => x.RecibirAlertasCorreo);
         });
 
         mb.Entity<Activo>(e =>

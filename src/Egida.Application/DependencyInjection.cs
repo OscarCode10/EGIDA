@@ -7,6 +7,7 @@ using Egida.Application.Dashboard;
 using Egida.Application.Escaneos;
 using Egida.Application.Metricas;
 using Egida.Application.Reportes;
+using Egida.Application.Usuarios;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Egida.Application;
@@ -24,6 +25,7 @@ public static class DependencyInjection
         servicios.AddScoped<ServicioAuditoria>();
         servicios.AddScoped<ServicioMetricas>();
         servicios.AddScoped<ServicioReportes>();
+        servicios.AddScoped<ServicioUsuarios>();
         return servicios;
     }
 

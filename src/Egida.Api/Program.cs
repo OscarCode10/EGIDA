@@ -20,6 +20,9 @@ builder.Services.AgregarInfraestructura(builder.Configuration);
 builder.Services.AgregarAplicacion();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUsuarioActual, UsuarioActualHttp>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<VerificadorSesiones>();
+builder.Services.AddSingleton<IEstadoSesiones>(sp => sp.GetRequiredService<VerificadorSesiones>());
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ManejadorErrores>();
 builder.Services.AddOpenApi();
@@ -49,6 +52,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 if (!string.IsNullOrEmpty(token) && ctx.HttpContext.Request.Path.StartsWithSegments("/hubs"))
                     ctx.Token = token;
                 return Task.CompletedTask;
+            },
+            // Tokens de cuentas desactivadas o con rol cambiado dejan de servir (ver VerificadorSesiones).
+            OnTokenValidated = async ctx =>
+            {
+                var verificador = ctx.HttpContext.RequestServices.GetRequiredService<VerificadorSesiones>();
+                var vigente = Guid.TryParse(ctx.Principal?.FindFirst("sub")?.Value, out var id)
+                              && await verificador.EsVigenteAsync(id, ctx.Principal?.FindFirst("role")?.Value,
+                                  ctx.HttpContext.RequestAborted);
+                if (!vigente) ctx.Fail("La sesión ya no es válida.");
             },
         };
     });
@@ -99,6 +111,7 @@ app.MapEndpointsAlertas();
 app.MapEndpointsDashboard();
 app.MapEndpointsAuditoria();
 app.MapEndpointsMetricas();
+app.MapEndpointsUsuarios();
 app.MapHub<HubNotificaciones>("/hubs/notificaciones").RequireAuthorization();
 
 // Migraciones y usuarios semilla al arrancar (FR-034, R7).

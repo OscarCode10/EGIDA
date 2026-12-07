@@ -73,3 +73,6 @@ public sealed record TotalesMetricasDto(int Activos, int Escaneos, int EscaneosT
 public sealed record MetricasDto(DateTimeOffset? Desde, DateTimeOffset? Hasta, ConteoSeveridadDto PorSeveridad,
     IReadOnlyList<CategoriaMetricaDto> PorCategoria, IReadOnlyList<PuntoEvolucionDto> Evolucion,
     IReadOnlyList<DuracionPerfilDto> DuracionPorPerfil, PrioridadIAMetricaDto PrioridadIA, TotalesMetricasDto Totales);
+
+public sealed record UsuarioAdminDto(Guid Id, string Nombre, string Correo, string Rol, bool Activo,
+    bool RecibirAlertasCorreo, DateTimeOffset CreadoEn, DateTimeOffset? BloqueadoHasta);

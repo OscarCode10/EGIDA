@@ -161,3 +161,9 @@ public static class Semilla
     public static List<Hallazgo> Hallazgos(Guid escaneoId, params Severidad[] severidades) =>
         severidades.Select((s, i) => new Hallazgo(escaneoId, Datos(s, $"Hallazgo {i:D3}"))).ToList();
 }
+
+public sealed class SesionesFalsas : IEstadoSesiones
+{
+    public List<Guid> Invalidados { get; } = [];
+    public void Invalidar(Guid usuarioId) => Invalidados.Add(usuarioId);
+}

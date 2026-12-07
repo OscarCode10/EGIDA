@@ -39,6 +39,15 @@ public sealed class ServicioAutenticacion(
             throw Credenciales();
         }
 
+        // Cuenta desactivada: mismo mensaje genérico que credenciales inválidas (no revela que existe).
+        if (!usuario.EstaActivo)
+        {
+            Auditar(usuario.Id, AccionesAuditoria.LoginFallido, ResultadosAuditoria.Denegado, normalizado, ip,
+                "auth/login (cuenta desactivada)");
+            await db.SaveChangesAsync(ct);
+            throw Credenciales();
+        }
+
         if (!hasher.Verificar(usuario, contrasena!))
         {
             var seBloqueo = usuario.RegistrarLoginFallido(ahora);
@@ -69,7 +78,8 @@ public sealed class ServicioAutenticacion(
     private static ErrorAplicacion Credenciales() =>
         new(TipoError.NoAutorizado, "credenciales_invalidas", MensajeGenerico);
 
-    private void Auditar(Guid? usuarioId, string accion, string resultado, string correo, string? ip) =>
+    private void Auditar(Guid? usuarioId, string accion, string resultado, string correo, string? ip,
+        string recurso = "auth/login") =>
         db.RegistrosAuditoria.Add(new RegistroAuditoria(reloj.Ahora, usuarioId, accion, resultado,
-            recurso: "auth/login", correoIntentado: correo, ipOrigen: ip));
+            recurso: recurso, correoIntentado: correo, ipOrigen: ip));
 }
