@@ -12,6 +12,7 @@ import { DetalleEscaneo } from "./paginas/DetalleEscaneo";
 import { Escaneos } from "./paginas/Escaneos";
 import { EnMantenimiento } from "./paginas/EnMantenimiento";
 import { Login } from "./paginas/Login";
+import { MetricasDiferida } from "./paginas/MetricasDiferida";
 import "./estilos.css";
 
 const clienteConsultas = new QueryClient({
@@ -31,7 +32,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="escaneos" element={<Escaneos />} />
               <Route path="escaneos/:id" element={<DetalleEscaneo />} />
               <Route path="alertas" element={<Alertas />} />
-              <Route path="metricas" element={<EnMantenimiento titulo="Métricas" descripcion="Gráficas de hallazgos por severidad y categoría OWASP, evolución por escaneo y tiempos promedio." />} />
+              <Route path="metricas" element={<MetricasDiferida />} />
               <Route path="reportes" element={<EnMantenimiento titulo="Reportes" descripcion="Exportación de resultados de escaneo en PDF y CSV." />} />
               <Route path="auditoria" element={<Auditoria />} />
               <Route path="usuarios" element={<EnMantenimiento titulo="Usuarios" descripcion="Alta, edición y desactivación de cuentas de clientes y administradores." />} />

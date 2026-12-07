@@ -130,3 +130,23 @@ export interface RegistroAuditoria {
   resultado: ResultadoAuditoria;
   ipOrigen: string | null;
 }
+
+export interface Metricas {
+  desde: string | null;
+  hasta: string | null;
+  porSeveridad: ConteoSeveridad;
+  porCategoria: { codigo: string; nombre: string; total: number }[];
+  evolucion: { escaneoId: string; fecha: string; activo: string; alta: number; media: number; baja: number; informativa: number }[];
+  duracionPorPerfil: { perfil: PerfilEscaneo; escaneos: number; promedioSegundos: number | null }[];
+  prioridadIA: { alta: number; media: number; baja: number; pendiente: number };
+  totales: {
+    activos: number;
+    escaneos: number;
+    escaneosTerminados: number;
+    escaneosFallidos: number;
+    hallazgos: number;
+    hallazgosAnalizados: number;
+    posiblesFalsosPositivos: number;
+    porcentajePosiblesFp: number;
+  };
+}

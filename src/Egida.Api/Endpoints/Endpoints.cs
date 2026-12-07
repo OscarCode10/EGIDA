@@ -5,6 +5,7 @@ using Egida.Application.Auditoria;
 using Egida.Application.Autenticacion;
 using Egida.Application.Dashboard;
 using Egida.Application.Escaneos;
+using Egida.Application.Metricas;
 
 namespace Egida.Api.Endpoints;
 
@@ -95,6 +96,12 @@ public static class EndpointsEgida
                     CancellationToken ct) =>
                 Results.Ok(await s.ListarAsync(new FiltroAuditoria(desde, hasta, accion, resultado, correo, pagina, tamano), ct)))
             .RequireAuthorization(p => p.RequireRole("Cliente", "Administrador")).WithTags("Auditoría");
+
+    /// <summary>Métricas agregadas con el mismo alcance por rol que el panel.</summary>
+    public static void MapEndpointsMetricas(this IEndpointRouteBuilder app) =>
+        app.MapGet("/api/metricas", async (DateTimeOffset? desde, DateTimeOffset? hasta, ServicioMetricas s,
+                    CancellationToken ct) => Results.Ok(await s.ObtenerAsync(desde, hasta, ct)))
+            .RequireAuthorization(p => p.RequireRole("Cliente", "Administrador")).WithTags("Métricas");
 
     internal static string RolesAmbos => Ambos;
 }

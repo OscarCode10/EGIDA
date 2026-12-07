@@ -57,3 +57,19 @@ public sealed record UsuarioAuditoriaDto(Guid Id, string Nombre, string Correo);
 
 public sealed record RegistroAuditoriaDto(Guid Id, DateTimeOffset Fecha, UsuarioAuditoriaDto? Usuario,
     string? CorreoIntentado, string Accion, string? Recurso, string Resultado, string? IpOrigen);
+
+public sealed record CategoriaMetricaDto(string Codigo, string Nombre, int Total);
+
+public sealed record PuntoEvolucionDto(Guid EscaneoId, DateTimeOffset Fecha, string Activo, int Alta, int Media,
+    int Baja, int Informativa);
+
+public sealed record DuracionPerfilDto(string Perfil, int Escaneos, double? PromedioSegundos);
+
+public sealed record PrioridadIAMetricaDto(int Alta, int Media, int Baja, int Pendiente);
+
+public sealed record TotalesMetricasDto(int Activos, int Escaneos, int EscaneosTerminados, int EscaneosFallidos,
+    int Hallazgos, int HallazgosAnalizados, int PosiblesFalsosPositivos, double PorcentajePosiblesFp);
+
+public sealed record MetricasDto(DateTimeOffset? Desde, DateTimeOffset? Hasta, ConteoSeveridadDto PorSeveridad,
+    IReadOnlyList<CategoriaMetricaDto> PorCategoria, IReadOnlyList<PuntoEvolucionDto> Evolucion,
+    IReadOnlyList<DuracionPerfilDto> DuracionPorPerfil, PrioridadIAMetricaDto PrioridadIA, TotalesMetricasDto Totales);

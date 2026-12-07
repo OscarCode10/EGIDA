@@ -98,6 +98,7 @@ app.MapEndpointsEscaneos();
 app.MapEndpointsAlertas();
 app.MapEndpointsDashboard();
 app.MapEndpointsAuditoria();
+app.MapEndpointsMetricas();
 app.MapHub<HubNotificaciones>("/hubs/notificaciones").RequireAuthorization();
 
 // Migraciones y usuarios semilla al arrancar (FR-034, R7).
