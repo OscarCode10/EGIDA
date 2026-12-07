@@ -4,7 +4,8 @@ import { Link, useParams } from "react-router";
 import { api, ErrorApi } from "../api/cliente";
 import type { Escaneo, Hallazgo, Severidad } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
-import { duracion, EstadoCorreo, EstadoEscaneo, fecha } from "../componentes/Insignias";
+import { EstadoCorreo, EstadoEscaneo } from "../componentes/Insignias";
+import { duracion, fecha } from "../componentes/formato";
 import { TablaHallazgos, type Orden } from "../componentes/TablaHallazgos";
 
 export function DetalleEscaneo() {

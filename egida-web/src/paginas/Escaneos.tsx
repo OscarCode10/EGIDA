@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import { api } from "../api/cliente";
 import type { Escaneo } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
-import { duracion, EstadoEscaneo, fecha } from "../componentes/Insignias";
+import { EstadoEscaneo } from "../componentes/Insignias";
+import { duracion, fecha } from "../componentes/formato";
 
 export function Escaneos() {
   const { esAdmin } = useSesion();

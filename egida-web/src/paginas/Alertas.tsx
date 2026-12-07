@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import { api } from "../api/cliente";
 import type { Alerta } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
-import { EstadoCorreo, fecha } from "../componentes/Insignias";
+import { EstadoCorreo } from "../componentes/Insignias";
+import { fecha } from "../componentes/formato";
 
 export function Alertas() {
   const { esAdmin } = useSesion();

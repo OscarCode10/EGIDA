@@ -62,6 +62,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
 }
 
+// El hook vive junto a su contexto; solo afecta al Fast Refresh de este archivo en desarrollo.
+// oxlint-disable-next-line react/only-export-components
 export function useSesion() {
   const s = useContext(Contexto);
   if (!s) throw new Error("useSesion fuera de ProveedorSesion");

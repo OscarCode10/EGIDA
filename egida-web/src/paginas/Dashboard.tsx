@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import { api } from "../api/cliente";
 import type { Dashboard as DatosDashboard } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
-import { EstadoCorreo, EstadoEscaneo, fecha } from "../componentes/Insignias";
+import { EstadoCorreo, EstadoEscaneo } from "../componentes/Insignias";
+import { fecha } from "../componentes/formato";
 
 export function Dashboard() {
   const { esAdmin } = useSesion();

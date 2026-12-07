@@ -4,7 +4,8 @@ import { Link, useNavigate } from "react-router";
 import { api, ErrorApi } from "../api/cliente";
 import type { Activo, ObjetivoPermitido } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
-import { EstadoEscaneo, fecha } from "../componentes/Insignias";
+import { EstadoEscaneo } from "../componentes/Insignias";
+import { fecha } from "../componentes/formato";
 
 export function Activos() {
   const { esAdmin } = useSesion();
