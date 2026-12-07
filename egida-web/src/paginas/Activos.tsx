@@ -147,7 +147,7 @@ export function Activos() {
                               <span>
                                 {ROTULO_PERFIL.Completo}{" "}
                                 <span className="tenue pequeno">
-                                  {completoDisponible ? "(todas las reglas; puede tardar 20–40 min)" : "No disponible en este entorno"}
+                                  {completoDisponible ? "(todas las reglas; puede tardar varios minutos)" : "No disponible en este entorno"}
                                 </span>
                               </span>
                             </label>

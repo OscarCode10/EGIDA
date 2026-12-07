@@ -48,14 +48,12 @@ services:
   zap:
     image: zaproxy/zap-stable
     command: >
-      zap.sh -daemon -host 0.0.0.0 -port 8080
+      zap.sh -Xmx1g -daemon -host 0.0.0.0 -port 8080
       -config api.key=${ZAP_API_KEY}
       -config api.addrs.addr.name=.*
       -config api.addrs.addr.regex=true
       -config connection.timeoutInSecs=20
-    environment:
-      JAVA_OPTS: -Xmx1g
-    # 1 GB de heap + Firefox headless del spider AJAX (1 ventana, ~400-600 MB).
+    # -Xmx1g va en la línea de zap.sh porque el script ignora JAVA_OPTS. 1 GB de heap + Firefox headless del spider AJAX (~400-600 MB).
     mem_limit: 2560m
     shm_size: 256m
     networks: [red-app, red-objetivos]

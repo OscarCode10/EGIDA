@@ -53,7 +53,7 @@ export function DetalleEscaneo() {
         <div className="aviso info">
           <span className="giro" /> El escaneo está {e.estado === "Pendiente" ? "en cola" : "en curso"}{" "}
           {e.perfil === "Completo"
-            ? "(perfil Completo: todas las reglas activas; puede tardar 20–40 min)"
+            ? "(perfil Completo: todas las reglas activas; puede tardar varios minutos)"
             : "(perfil Rápido: semillas, spider, análisis pasivo y pruebas activas acotadas)"}
           . Esta página se actualiza sola; puedes seguir navegando.
         </div>
