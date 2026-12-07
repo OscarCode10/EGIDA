@@ -24,4 +24,23 @@ public class LimiteTasaLoginTests(FabricaApiEgida api)
         var otra = await api.ClienteAnonimo().PostAsJsonAsync("/api/auth/login", cuerpo);
         Assert.Equal(HttpStatusCode.Unauthorized, otra.StatusCode);
     }
+
+    [Fact]
+    public async Task X_Forwarded_For_desde_un_origen_no_confiable_no_evade_el_limite()
+    {
+        var cuerpo = new { correo = "evasion@egida.test", contrasena = "x" };
+        HttpResponseMessage ultima = null!;
+
+        // Cliente que llega directo (sin pasar por el proxy) e inventa una IP distinta en cada intento.
+        for (var i = 1; i <= 11; i++)
+        {
+            using var http = api.CreateClient();
+            http.DefaultRequestHeaders.Add(FabricaApiEgida.CabeceraOrigen, "198.51.100.7");
+            http.DefaultRequestHeaders.Add("X-Forwarded-For", api.NuevaIp());
+            ultima = await http.PostAsJsonAsync("/api/auth/login", cuerpo);
+            if (i <= 10) Assert.Equal(HttpStatusCode.Unauthorized, ultima.StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, ultima.StatusCode);
+    }
 }

@@ -1,0 +1,45 @@
+# ÉGIDA — modo demo (sustentación): publica SOLO la web por un túnel de Cloudflare.
+# Se usa encima del compose base (mejor con scripts/demo.ps1):
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml --profile tunel up -d          (named tunnel, con token)
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml --profile tunel-rapido up -d   (quick tunnel, sin token)
+# Requiere Docker Compose >= 2.24 (etiquetas !reset / !override).
+# Guía: docs/despliegue-sustentacion.md
+
+services:
+  # La API deja de publicarse en el host: solo se alcanza por nginx (web) en red-app.
+  api:
+    ports: !reset []
+
+  # Plan B: la web sigue en http://localhost:5173, pero solo desde este equipo (no desde la LAN).
+  web:
+    ports: !override
+      - "127.0.0.1:5173:80"
+
+  # Named tunnel con dominio propio. El Public Hostname se configura en el panel de Cloudflare
+  # (Service: HTTP, URL: web:80). El token se lee de .env (CLOUDFLARE_TUNNEL_TOKEN).
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [tunel]
+    command: tunnel --no-autoupdate run
+    environment:
+      # cloudflared lee TUNNEL_TOKEN; así el token no aparece en la línea de comandos del proceso.
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    networks:
+      red-app:
+        # nginx solo cree CF-Connecting-IP si la conexión viene de esta IP (egida-web/nginx.conf).
+        ipv4_address: 172.30.10.11
+    depends_on:
+      - web
+    restart: unless-stopped
+
+  # Quick tunnel (sin cuenta ni token): URL aleatoria https://*.trycloudflare.com en los logs. Solo para pruebas.
+  cloudflared-rapido:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [tunel-rapido]
+    command: tunnel --no-autoupdate --url http://web:80
+    networks:
+      red-app:
+        ipv4_address: 172.30.10.12
+    depends_on:
+      - web
+    restart: unless-stopped

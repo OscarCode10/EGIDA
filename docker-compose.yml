@@ -118,6 +118,8 @@ services:
       Semilla__ClienteContrasena: ${SEMILLA_CLIENTE_CONTRASENA}
       Semilla__AdminCorreo: ${SEMILLA_ADMIN_CORREO:-}
       Semilla__ClienteCorreo: ${SEMILLA_CLIENTE_CORREO:-}
+      # X-Forwarded-For solo se acepta de nginx (web, IP fija). Quien llegue directo al 5080 cuenta por su IP.
+      Egida__ProxiesConfiables__0: 172.30.10.10
     ports:
       - "5080:8080"
     networks: [red-app]
@@ -179,13 +181,22 @@ services:
     build: ./egida-web
     ports:
       - "5173:80"
-    networks: [red-app]
+    networks:
+      red-app:
+        # IP fija: la API confía en X-Forwarded-For solo desde aquí (Egida__ProxiesConfiables).
+        ipv4_address: 172.30.10.10
     depends_on:
       - api
     restart: unless-stopped
 
 networks:
-  red-app: {}
+  # Subred fija para poder declarar el proxy confiable (web) y cloudflared (docker-compose.demo.yml).
+  red-app:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+          # Las IP dinámicas salen de .128-.254; las fijas (.10 web, .11/.12 cloudflared) nunca chocan.
+          ip_range: 172.30.10.128/25
   red-objetivos:
     internal: true
 

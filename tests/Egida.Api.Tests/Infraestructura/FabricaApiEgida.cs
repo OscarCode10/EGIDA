@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -7,7 +8,9 @@ using Egida.Domain.Clasificacion;
 using Egida.Domain.Escaneos;
 using Egida.Domain.Usuarios;
 using Egida.Infrastructure.Persistencia;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
@@ -25,6 +28,10 @@ public sealed class FabricaApiEgida : WebApplicationFactory<Program>, IAsyncLife
     public const string ClaveJwt = "clave-ficticia-solo-para-pruebas-egida-0123456789";
     public const string ContrasenaSemilla = "Contrasena-Ficticia-De-Pruebas-1";
     public const string ObjetivoPermitido = "http://juice-shop:3000";
+    /// <summary>IP de conexión simulada del proxy confiable (TestServer no tiene RemoteIpAddress).</summary>
+    public const string IpProxyConfiable = "192.0.2.10";
+    /// <summary>Cabecera solo de pruebas que fija la IP de conexión (origen) de la solicitud.</summary>
+    public const string CabeceraOrigen = "X-Prueba-Origen";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
     private int _ultimaIp;
@@ -57,9 +64,29 @@ public sealed class FabricaApiEgida : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("Egida:Escaneo:Objetivos:0:Nombre", "Juice Shop");
         builder.UseSetting("Egida:UrlPublica", "http://egida.pruebas");
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
+        builder.UseSetting("Egida:ProxiesConfiables:0", IpProxyConfiable + "/32");
+        builder.ConfigureServices(s => s.AddSingleton<IStartupFilter, FiltroOrigenConexion>());
     }
 
-    /// <summary>IP distinta por cliente: el límite de tasa del login es por IP (X-Forwarded-For).</summary>
+    /// <summary>
+    /// Fija Connection.RemoteIpAddress antes de UseForwardedHeaders: por defecto el proxy confiable,
+    /// o la IP de <see cref="CabeceraOrigen"/> para simular un cliente que llega directo (no confiable).
+    /// </summary>
+    private sealed class FiltroOrigenConexion : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> siguiente) => app =>
+        {
+            app.Use((ctx, next) =>
+            {
+                var origen = ctx.Request.Headers[CabeceraOrigen].ToString();
+                ctx.Connection.RemoteIpAddress = IPAddress.Parse(origen.Length > 0 ? origen : IpProxyConfiable);
+                return next(ctx);
+            });
+            siguiente(app);
+        };
+    }
+
+    /// <summary>IP distinta por cliente: el límite de tasa del login es por IP (X-Forwarded-For del proxy confiable).</summary>
     public string NuevaIp()
     {
         var n = Interlocked.Increment(ref _ultimaIp);

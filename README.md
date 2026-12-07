@@ -33,6 +33,8 @@ Todos los servicios deben quedar `running` / `healthy` (ZAP puede tardar unos 60
 
 PostgreSQL, ZAP, Juice Shop y egida-ia no publican puertos; solo se alcanzan desde la red interna de Docker.
 
+Publicar solo la web por Internet (sustentación, Cloudflare Tunnel): [docs/despliegue-sustentacion.md](docs/despliegue-sustentacion.md).
+
 ### Perfil de escaneo Completo (opcional)
 
 Por defecto solo existe el perfil **Rápido** (política reducida, ~85 s contra Juice Shop). El perfil **Completo** (todas las reglas activas, intensidad media, sin spider AJAX, tiempo máximo 60 min; suele tardar 20–40 min) corre en un carril propio con su propia instancia de ZAP (`zap-completo`, ~+1.5 GB de RAM), así que no retrasa a los escaneos Rápidos. Para habilitarlo:

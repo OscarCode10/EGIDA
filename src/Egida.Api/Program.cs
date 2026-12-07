@@ -65,11 +65,19 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
+// X-Forwarded-For solo se acepta de los proxies configurados (Egida:ProxiesConfiables: IP o CIDR) además del
+// loopback por defecto. En Docker el único proxy confiable es nginx (web), que ya resuelve la IP real del
+// cliente (CF-Connecting-IP solo si viene de cloudflared); por eso se consume una sola entrada (ForwardLimit 1).
+var proxiesConfiables = builder.Configuration.GetSection("Egida:ProxiesConfiables").Get<string[]>() ?? [];
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.KnownIPNetworks.Clear();
-    o.KnownProxies.Clear();
+    o.ForwardLimit = 1;
+    foreach (var proxy in proxiesConfiables.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()))
+    {
+        if (proxy.Contains('/')) o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(proxy));
+        else o.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    }
 });
 
 var app = builder.Build();
