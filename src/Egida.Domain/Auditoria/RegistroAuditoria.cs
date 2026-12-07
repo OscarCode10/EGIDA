@@ -10,6 +10,23 @@ public static class AccionesAuditoria
     public const string EscaneoSolicitadoPorAdmin = nameof(EscaneoSolicitadoPorAdmin);
     public const string ResultadoEscaneoConsultado = nameof(ResultadoEscaneoConsultado);
     public const string AccesoDenegado = nameof(AccesoDenegado);
+    public const string ReporteExportado = nameof(ReporteExportado);
+    public const string UsuarioCreado = nameof(UsuarioCreado);
+    public const string UsuarioEditado = nameof(UsuarioEditado);
+    public const string UsuarioActivado = nameof(UsuarioActivado);
+    public const string UsuarioDesactivado = nameof(UsuarioDesactivado);
+    public const string ContrasenaRestablecida = nameof(ContrasenaRestablecida);
+    public const string ContrasenaCambiada = nameof(ContrasenaCambiada);
+    public const string PerfilActualizado = nameof(PerfilActualizado);
+    public const string PreferenciasActualizadas = nameof(PreferenciasActualizadas);
+
+    /// <summary>Acciones válidas para filtrar el registro de auditoría.</summary>
+    public static readonly IReadOnlyList<string> Todas =
+    [
+        LoginExitoso, LoginFallido, CuentaBloqueada, ActivoRegistrado, EscaneoSolicitado, EscaneoSolicitadoPorAdmin,
+        ResultadoEscaneoConsultado, AccesoDenegado, ReporteExportado, UsuarioCreado, UsuarioEditado, UsuarioActivado,
+        UsuarioDesactivado, ContrasenaRestablecida, ContrasenaCambiada, PerfilActualizado, PreferenciasActualizadas,
+    ];
 }
 
 public static class ResultadosAuditoria
@@ -17,6 +34,8 @@ public static class ResultadosAuditoria
     public const string Exito = nameof(Exito);
     public const string Fallo = nameof(Fallo);
     public const string Denegado = nameof(Denegado);
+
+    public static readonly IReadOnlyList<string> Todos = [Exito, Fallo, Denegado];
 }
 
 /// <summary>Evento de seguridad. Solo se inserta, nunca se modifica (principio I).</summary>

@@ -6,6 +6,7 @@ import { ProveedorSesion, RutaProtegida } from "./autenticacion/ContextoSesion";
 import { Layout } from "./componentes/Layout";
 import { Activos } from "./paginas/Activos";
 import { Alertas } from "./paginas/Alertas";
+import { Auditoria } from "./paginas/Auditoria";
 import { Dashboard } from "./paginas/Dashboard";
 import { DetalleEscaneo } from "./paginas/DetalleEscaneo";
 import { Escaneos } from "./paginas/Escaneos";
@@ -32,7 +33,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="alertas" element={<Alertas />} />
               <Route path="metricas" element={<EnMantenimiento titulo="Métricas" descripcion="Gráficas de hallazgos por severidad y categoría OWASP, evolución por escaneo y tiempos promedio." />} />
               <Route path="reportes" element={<EnMantenimiento titulo="Reportes" descripcion="Exportación de resultados de escaneo en PDF y CSV." />} />
-              <Route path="auditoria" element={<EnMantenimiento titulo="Auditoría" descripcion="Registro de acciones: inicios de sesión, activos registrados y escaneos lanzados." />} />
+              <Route path="auditoria" element={<Auditoria />} />
               <Route path="usuarios" element={<EnMantenimiento titulo="Usuarios" descripcion="Alta, edición y desactivación de cuentas de clientes y administradores." />} />
               <Route path="configuracion" element={<EnMantenimiento titulo="Configuración" descripcion="Preferencias de notificación, perfil y parámetros de escaneo." />} />
               <Route path="*" element={<p>Página no encontrada.</p>} />

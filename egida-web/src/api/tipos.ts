@@ -110,3 +110,23 @@ export interface Dashboard {
   hallazgosPorSeveridad: ConteoSeveridad;
   alertasRecientes: Alerta[];
 }
+
+export interface Pagina<T> {
+  elementos: T[];
+  pagina: number;
+  tamano: number;
+  total: number;
+}
+
+export type ResultadoAuditoria = "Exito" | "Fallo" | "Denegado";
+
+export interface RegistroAuditoria {
+  id: string;
+  fecha: string;
+  usuario: { id: string; nombre: string; correo: string } | null;
+  correoIntentado: string | null;
+  accion: string;
+  recurso: string | null;
+  resultado: ResultadoAuditoria;
+  ipOrigen: string | null;
+}

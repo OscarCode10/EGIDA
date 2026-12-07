@@ -49,3 +49,11 @@ public sealed record AlertaDto(Guid Id, Guid EscaneoId, ActivoMinDto Activo, Dat
 
 public sealed record DashboardDto(int TotalActivos, IReadOnlyList<EscaneoDto> EscaneosRecientes,
     ConteoSeveridadDto HallazgosPorSeveridad, IReadOnlyList<AlertaDto> AlertasRecientes);
+
+/// <summary>Página de resultados: <c>Total</c> es el número de elementos que cumplen el filtro.</summary>
+public sealed record PaginaDto<T>(IReadOnlyList<T> Elementos, int Pagina, int Tamano, int Total);
+
+public sealed record UsuarioAuditoriaDto(Guid Id, string Nombre, string Correo);
+
+public sealed record RegistroAuditoriaDto(Guid Id, DateTimeOffset Fecha, UsuarioAuditoriaDto? Usuario,
+    string? CorreoIntentado, string Accion, string? Recurso, string Resultado, string? IpOrigen);

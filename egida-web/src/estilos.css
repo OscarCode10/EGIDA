@@ -169,3 +169,14 @@ input:focus, select:focus { outline: 2px solid #93c5fd; border-color: var(--prim
 .selector-rol button { padding: .6rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; cursor: pointer; font: inherit; color: #475569; }
 .selector-rol button.activo { border-color: #1d4ed8; background: #eff6ff; color: #1d4ed8; font-weight: 600; }
 .barra nav { flex-wrap: wrap; }
+
+/* Auditoría y paginación */
+.filtros-columna label { flex-direction: column; align-items: stretch; gap: .3rem; }
+.filtros .botones { display: flex; gap: .5rem; }
+.resultado-exito { background: #dcfce7; color: var(--ok); }
+.resultado-fallo { background: var(--alta-f); color: var(--alta); }
+.resultado-denegado { background: #fef3c7; color: #92400e; }
+.paginacion { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .75rem; }
+.boton-claro { font: inherit; font-size: .85rem; font-weight: 600; background: #fff; color: var(--primario); border: 1px solid #cbd5e1; border-radius: 8px; padding: .5rem .9rem; cursor: pointer; }
+.boton-claro:hover:not(:disabled) { background: #eff6ff; }
+.boton-claro:disabled { opacity: .5; cursor: not-allowed; }

@@ -1,6 +1,7 @@
 using Egida.Application.Abstracciones;
 using Egida.Application.Activos;
 using Egida.Application.Alertas;
+using Egida.Application.Auditoria;
 using Egida.Application.Autenticacion;
 using Egida.Application.Dashboard;
 using Egida.Application.Escaneos;
@@ -86,6 +87,14 @@ public static class EndpointsEgida
     public static void MapEndpointsDashboard(this IEndpointRouteBuilder app) =>
         app.MapGet("/api/dashboard", async (ServicioDashboard s, CancellationToken ct) => Results.Ok(await s.ObtenerAsync(ct)))
             .RequireAuthorization(p => p.RequireRole("Cliente", "Administrador")).WithTags("Dashboard");
+
+    /// <summary>Registro de auditoría paginado: el Administrador ve todo; el Cliente, solo lo suyo.</summary>
+    public static void MapEndpointsAuditoria(this IEndpointRouteBuilder app) =>
+        app.MapGet("/api/auditoria", async (DateTimeOffset? desde, DateTimeOffset? hasta, string? accion,
+                    string? resultado, string? correo, int? pagina, int? tamano, ServicioAuditoria s,
+                    CancellationToken ct) =>
+                Results.Ok(await s.ListarAsync(new FiltroAuditoria(desde, hasta, accion, resultado, correo, pagina, tamano), ct)))
+            .RequireAuthorization(p => p.RequireRole("Cliente", "Administrador")).WithTags("Auditoría");
 
     internal static string RolesAmbos => Ambos;
 }

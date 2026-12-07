@@ -1,5 +1,6 @@
 using Egida.Application.Activos;
 using Egida.Application.Alertas;
+using Egida.Application.Auditoria;
 using Egida.Application.AnalisisIA;
 using Egida.Application.Autenticacion;
 using Egida.Application.Dashboard;
@@ -18,6 +19,7 @@ public static class DependencyInjection
         servicios.AddScoped<ServicioEscaneos>();
         servicios.AddScoped<ServicioAlertas>();
         servicios.AddScoped<ServicioDashboard>();
+        servicios.AddScoped<ServicioAuditoria>();
         return servicios;
     }
 
