@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Egida.Application.Abstracciones;
@@ -18,15 +19,22 @@ public sealed class OpcionesZap
 
 /// <summary>
 /// Perfil de escaneo "demo" (research R1/R2) sobre la API REST de ZAP:
-/// 1) sesión nueva y contexto limitado al origen autorizado; 2) visita de URLs semilla;
-/// 3) spider acotado; 4) espera del análisis pasivo; 5) escaneo activo con política reducida
-/// y tiempo limitado; 6) lectura de alertas del origen; 7) eliminación del contexto.
+/// 1) sesión nueva y contexto limitado al origen autorizado; 1b) login opcional (regla del replacer);
+/// 2) visita de URLs semilla; 3) spider acotado; 3b) spider AJAX opcional; 4) espera del análisis pasivo;
+/// 5) escaneo activo con política reducida y tiempo limitado; 6) lectura de alertas del origen;
+/// 7) eliminación de la regla de sesión y del contexto (también ante error o tiempo excedido).
 /// Las pruebas activas solo se permiten porque el objetivo está en la lista blanca (principio XII).
 /// </summary>
 public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZap,
     IOptions<OpcionesEscaneo> opcionesEscaneo, ILogger<ClienteZap> log) : IEscaner
 {
     public const string NombrePolitica = "egida-demo";
+
+    /// <summary>Prefijo de las reglas del replacer que inyectan la sesión del objetivo.</summary>
+    public const string PrefijoReglaSesion = "egida-sesion-";
+
+    /// <summary>Navegador headless incluido en zaproxy/zap-stable 2.17 (Firefox ESR).</summary>
+    public const string NavegadorAjax = "firefox-headless";
 
     /// <summary>
     /// Política reducida: SQLi, XSS reflejado/persistente, path traversal, inclusión remota,
@@ -43,11 +51,16 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
 
         await LlamarAsync("core/action/newSession/", ct, ("overwrite", "true"));
         var contextoId = Cadena(await LlamarAsync("context/action/newContext/", ct, ("contextName", contexto)), "contextId");
+        string? reglaSesion = null;
+        var ajaxIniciado = false;
         try
         {
             // Alcance: solo el origen autorizado (segunda barrera además de la lista blanca, FR-013).
             await LlamarAsync("context/action/includeInContext/", ct,
-                ("contextName", contexto), ("regex", Regex.Escape(origen) + "(/.*)?"));
+                ("contextName", contexto), ("regex", RegexOrigen(origen)));
+
+            if (objetivo.Autenticacion is { } autenticacion)
+                reglaSesion = await AutenticarAsync(autenticacion, origen, contexto, ct);
 
             foreach (var ruta in new[] { "/" }.Concat(objetivo.UrlsSemilla))
             {
@@ -65,6 +78,13 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
                 ("recurse", "true"), ("subtreeOnly", "true")), "scan");
             await EsperarAsync("spider/view/status/", spider, o.SegundosSpider, ct);
             await LlamarAsync("spider/action/stop/", ct, ("scanId", spider));
+
+            if (objetivo.UsarSpiderAjax)
+            {
+                ajaxIniciado = true;
+                await SpiderAjaxAsync(origen, contexto, o.SegundosSpiderAjax, ct);
+                ajaxIniciado = false;
+            }
 
             await EsperarPasivoAsync(o.SegundosPasivo, ct);
 
@@ -84,6 +104,11 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
         }
         finally
         {
+            // Limpieza también ante error o tiempo excedido (FR-016): AJAX spider, regla de sesión y contexto.
+            if (ajaxIniciado)
+                await LimpiarAsync("ajaxSpider/action/stop/", "detener el spider AJAX");
+            if (reglaSesion is not null)
+                await LimpiarAsync("replacer/action/removeRule/", "eliminar la regla de sesión", ("description", reglaSesion));
             try
             {
                 await LlamarAsync("context/action/removeContext/", CancellationToken.None, ("contextName", contexto));
@@ -94,6 +119,177 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
             }
         }
     }
+
+    /// <summary>
+    /// Inicia sesión en el objetivo A TRAVÉS de ZAP (el Worker no tiene ruta de red al objetivo, R12) e inyecta
+    /// el token o la cookie con una regla del replacer limitada al origen; así la usan spider, spider AJAX y
+    /// escaneo activo. Devuelve la descripción de la regla, o null si no hubo sesión (el escaneo sigue sin
+    /// autenticación). Nunca registra credenciales ni tokens.
+    /// </summary>
+    private async Task<string?> AutenticarAsync(AutenticacionObjetivo auth, string origen, string contexto, CancellationToken ct)
+    {
+        if (!auth.EstaCompleta || auth.ResolverUrlLogin(origen) is not { } urlLogin)
+        {
+            log.LogWarning("Autenticación de {Origen} incompleta o con UrlLogin fuera del origen; se escanea sin sesión", origen);
+            return null;
+        }
+
+        string? descripcion = null;
+        try
+        {
+            // Primero las exclusiones (logout, cambio de contraseña): si no se pueden aplicar, no se usa sesión.
+            foreach (var ruta in auth.RutasExcluidas.Where(r => !string.IsNullOrWhiteSpace(r)))
+            {
+                var regex = Regex.Escape(origen) + ruta.Trim();
+                _ = new Regex(regex); // lanza ArgumentException si la regex configurada no es válida
+                await LlamarAsync("context/action/excludeFromContext/", ct, ("contextName", contexto), ("regex", regex));
+            }
+
+            await EliminarReglasHuerfanasAsync(ct);
+            var (cabecera, valor) = await IniciarSesionAsync(auth, urlLogin, ct);
+
+            descripcion = PrefijoReglaSesion + contexto;
+            await EnviarAsync("replacer/action/addRule/", true, ct, ("description", descripcion), ("enabled", "true"),
+                ("matchType", "REQ_HEADER"), ("matchRegex", "false"), ("matchString", cabecera), ("replacement", valor),
+                ("initiators", ""), ("url", RegexOrigen(origen)));
+            log.LogInformation("Sesión iniciada en {Origen} ({Tipo}); el escaneo será autenticado", origen, auth.Tipo);
+            return descripcion;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Solo se registra el motivo controlado o el tipo de error: los mensajes de ZAP podrían reflejar la solicitud.
+            log.LogWarning("No se pudo iniciar sesión en {Origen} ({Motivo}); el escaneo continúa SIN autenticación",
+                origen, ex is FalloLogin ? ex.Message : ex.GetType().Name);
+            if (descripcion is not null)
+                await LimpiarAsync("replacer/action/removeRule/", "eliminar la regla de sesión", ("description", descripcion));
+            return null;
+        }
+    }
+
+    /// <summary>Envía el POST de login con core/action/sendRequest y extrae la cabecera de sesión.</summary>
+    private async Task<(string Cabecera, string Valor)> IniciarSesionAsync(AutenticacionObjetivo auth, string urlLogin,
+        CancellationToken ct)
+    {
+        var tipo = auth.TipoContenido.Trim();
+        if (tipo.Length == 0 || !EsValorCabeceraSeguro(tipo)) throw new FalloLogin("TipoContenido no válido");
+        var json = tipo.Contains("json", StringComparison.OrdinalIgnoreCase);
+        var cuerpo = Regex.Replace(auth.CuerpoLogin, @"\{(usuario|contrasena)\}", m =>
+        {
+            var v = m.Groups[1].Value == "usuario" ? auth.Usuario : auth.Contrasena;
+            return json ? JsonEncodedText.Encode(v).ToString() : Uri.EscapeDataString(v);
+        });
+        var solicitud = $"POST {urlLogin} HTTP/1.1\r\nHost: {new Uri(urlLogin).Authority}\r\nContent-Type: {tipo}\r\n" +
+                        $"Accept: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(cuerpo)}\r\n\r\n{cuerpo}";
+
+        // POST: la solicitud (con la contraseña) no viaja en la URL de la API de ZAP.
+        var r = await EnviarAsync("core/action/sendRequest/", true, ct, ("request", solicitud), ("followRedirects", "false"));
+        if (!r.TryGetProperty("sendRequest", out var mensajes) || mensajes.ValueKind != JsonValueKind.Array
+            || mensajes.GetArrayLength() == 0)
+            throw new FalloLogin("respuesta de ZAP sin mensaje");
+        var mensaje = mensajes[mensajes.GetArrayLength() - 1];
+        var cabeceras = mensaje.TryGetProperty("responseHeader", out var h) ? h.GetString() ?? "" : "";
+        var estado = CodigoEstado(cabeceras);
+        if (estado is < 200 or >= 400) throw new FalloLogin($"el login respondió HTTP {estado}");
+
+        if (auth.Tipo == TipoAutenticacion.Cookie)
+        {
+            var cookies = cabeceras.Split("\r\n")
+                .Where(l => l.StartsWith("Set-Cookie:", StringComparison.OrdinalIgnoreCase))
+                .Select(l => l["Set-Cookie:".Length..].Split(';')[0].Trim())
+                .Where(c => c.Contains('=') && (auth.NombreCookie.Length == 0
+                    || c[..c.IndexOf('=')].Equals(auth.NombreCookie, StringComparison.Ordinal)))
+                .ToList();
+            var valor = string.Join("; ", cookies);
+            if (valor.Length == 0 || !EsValorCabeceraSeguro(valor)) throw new FalloLogin("el login no devolvió cookie de sesión");
+            return ("Cookie", valor);
+        }
+
+        var token = ExtraerToken(mensaje.TryGetProperty("responseBody", out var b) ? b.GetString() : null, auth.RutaToken);
+        if (string.IsNullOrEmpty(token) || !EsValorCabeceraSeguro(token)) throw new FalloLogin("el login no devolvió token");
+        return ("Authorization", "Bearer " + token);
+    }
+
+    private static string? ExtraerToken(string? cuerpo, string ruta)
+    {
+        if (string.IsNullOrWhiteSpace(cuerpo)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(cuerpo);
+            var actual = doc.RootElement;
+            foreach (var parte in ruta.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (actual.ValueKind != JsonValueKind.Object || !actual.TryGetProperty(parte, out actual)) return null;
+            return actual.ValueKind == JsonValueKind.String ? actual.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static int CodigoEstado(string cabeceras)
+    {
+        var partes = cabeceras.Split("\r\n")[0].Split(' ');
+        return partes.Length > 1 && int.TryParse(partes[1], out var c) ? c : 0;
+    }
+
+    private static bool EsValorCabeceraSeguro(string v) => v.Length <= 8192 && !v.Any(char.IsControl);
+
+    /// <summary>Quita reglas de sesión de escaneos anteriores que no se pudieron limpiar (p. ej. caída del Worker).</summary>
+    private async Task EliminarReglasHuerfanasAsync(CancellationToken ct)
+    {
+        var reglas = await LlamarAsync("replacer/view/rules/", ct);
+        if (!reglas.TryGetProperty("rules", out var lista) || lista.ValueKind != JsonValueKind.Array) return;
+        foreach (var regla in lista.EnumerateArray())
+            if (regla.TryGetProperty("description", out var d) && d.GetString() is { } desc
+                && desc.StartsWith(PrefijoReglaSesion, StringComparison.Ordinal))
+                await LlamarAsync("replacer/action/removeRule/", ct, ("description", desc));
+    }
+
+    /// <summary>
+    /// Spider AJAX con el navegador headless de zap-stable (firefox-headless), una sola ventana y limitado al
+    /// contexto. Se detiene al vencer el tiempo. La sesión llega por la regla del replacer (cabecera); la SPA no
+    /// ve el token en localStorage, así que su interfaz navega como usuario anónimo.
+    /// </summary>
+    private async Task SpiderAjaxAsync(string origen, string contexto, int segundosMax, CancellationToken ct)
+    {
+        await LlamarAsync("ajaxSpider/action/setOptionBrowserId/", ct, ("String", NavegadorAjax));
+        await LlamarAsync("ajaxSpider/action/setOptionNumberOfBrowsers/", ct, ("Integer", "1"));
+        await LlamarAsync("ajaxSpider/action/setOptionMaxDuration/", ct,
+            ("Integer", Math.Max(1, (segundosMax + 59) / 60).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        await LlamarAsync("ajaxSpider/action/scan/", ct, ("url", origen), ("contextName", contexto), ("subtreeOnly", "true"));
+
+        var limite = DateTimeOffset.UtcNow.AddSeconds(segundosMax);
+        var termino = false;
+        while (DateTimeOffset.UtcNow < limite)
+        {
+            if (Cadena(await LlamarAsync("ajaxSpider/view/status/", ct), "status") != "running")
+            {
+                termino = true;
+                break;
+            }
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        }
+        if (!termino)
+            log.LogInformation("Se alcanzó el tiempo máximo del spider AJAX ({Segundos} s); se detiene", segundosMax);
+        await LlamarAsync("ajaxSpider/action/stop/", ct);
+    }
+
+    private async Task LimpiarAsync(string ruta, string accion, params (string Clave, string Valor)[] parametros)
+    {
+        try
+        {
+            await LlamarAsync(ruta, CancellationToken.None, parametros);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning("No se pudo {Accion}: {Error}", accion, ex.Message);
+        }
+    }
+
+    private static string RegexOrigen(string origen) => Regex.Escape(origen) + "(/.*)?";
+
+    /// <summary>Fallo de login con un motivo seguro para el log (sin credenciales ni tokens).</summary>
+    private sealed class FalloLogin(string motivo) : Exception(motivo);
 
     private async Task PrepararPoliticaAsync(CancellationToken ct)
     {
@@ -129,11 +325,19 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
         }
     }
 
-    private async Task<JsonElement> LlamarAsync(string ruta, CancellationToken ct, params (string Clave, string Valor)[] parametros)
+    private Task<JsonElement> LlamarAsync(string ruta, CancellationToken ct, params (string Clave, string Valor)[] parametros) =>
+        EnviarAsync(ruta, false, ct, parametros);
+
+    /// <summary>Llama a la API de ZAP; con post=true los parámetros van en el cuerpo (secretos fuera de la URL).</summary>
+    private async Task<JsonElement> EnviarAsync(string ruta, bool post, CancellationToken ct,
+        params (string Clave, string Valor)[] parametros)
     {
-        var consulta = string.Join('&', parametros.Append(("apikey", opcionesZap.Value.ClaveApi))
-            .Select(p => $"{Uri.EscapeDataString(p.Item1)}={Uri.EscapeDataString(p.Item2)}"));
-        using var respuesta = await http.GetAsync($"JSON/{ruta}?{consulta}", ct);
+        var todos = parametros.Append(("apikey", opcionesZap.Value.ClaveApi)).ToList();
+        using var respuesta = post
+            ? await http.PostAsync($"JSON/{ruta}",
+                new FormUrlEncodedContent(todos.Select(p => new KeyValuePair<string, string>(p.Item1, p.Item2))), ct)
+            : await http.GetAsync($"JSON/{ruta}?" + string.Join('&',
+                todos.Select(p => $"{Uri.EscapeDataString(p.Item1)}={Uri.EscapeDataString(p.Item2)}")), ct);
         var cuerpo = await respuesta.Content.ReadAsStringAsync(ct);
         if (!respuesta.IsSuccessStatusCode)
             throw new HttpRequestException($"ZAP respondió {(int)respuesta.StatusCode} en {ruta}: {Recortar(cuerpo)}");

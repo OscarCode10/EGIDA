@@ -14,6 +14,10 @@ x-objetivos: &objetivos
   Egida__Escaneo__Objetivos__0__UrlsSemilla__2: /api/Products
   Egida__Escaneo__Objetivos__0__UrlsSemilla__3: /rest/user/login
   Egida__Escaneo__Objetivos__0__UrlsSemilla__4: /api/Feedbacks
+  # Rutas que requieren sesión (escaneo autenticado); sin sesión responden 401.
+  Egida__Escaneo__Objetivos__0__UrlsSemilla__5: /rest/user/whoami
+  Egida__Escaneo__Objetivos__0__UrlsSemilla__6: /api/Cards
+  Egida__Escaneo__Objetivos__0__UrlsSemilla__7: /rest/basket/2
 
 x-bd: &bd
   ConnectionStrings__Egida: Host=postgres;Port=5432;Database=${POSTGRES_DB:-egida};Username=${POSTGRES_USER:-egida};Password=${POSTGRES_PASSWORD}
@@ -45,7 +49,9 @@ services:
       -config connection.timeoutInSecs=20
     environment:
       JAVA_OPTS: -Xmx1g
-    mem_limit: 1536m
+    # 1 GB de heap + Firefox headless del spider AJAX (1 ventana, ~400-600 MB).
+    mem_limit: 2560m
+    shm_size: 256m
     networks: [red-app, red-objetivos]
     healthcheck:
       test: ["CMD-SHELL", "curl -fs \"http://localhost:8080/JSON/core/view/version/?apikey=${ZAP_API_KEY}\" || exit 1"]
@@ -101,6 +107,21 @@ services:
       dockerfile: src/Egida.Worker/Dockerfile
     environment:
       <<: [*objetivos, *bd]
+      # Juice Shop: spider AJAX y escaneo autenticado. Solo el Worker recibe las credenciales (.env).
+      # Sin JUICE_USUARIO/JUICE_CONTRASENA se escanea sin sesión (se registra un aviso).
+      Egida__Escaneo__Objetivos__0__UsarSpiderAjax: "true"
+      Egida__Escaneo__Objetivos__0__Autenticacion__Tipo: TokenBearer
+      Egida__Escaneo__Objetivos__0__Autenticacion__UrlLogin: /rest/user/login
+      Egida__Escaneo__Objetivos__0__Autenticacion__CuerpoLogin: '{"email":"{usuario}","password":"{contrasena}"}'
+      Egida__Escaneo__Objetivos__0__Autenticacion__RutaToken: authentication.token
+      Egida__Escaneo__Objetivos__0__Autenticacion__Usuario: ${JUICE_USUARIO:-}
+      Egida__Escaneo__Objetivos__0__Autenticacion__Contrasena: ${JUICE_CONTRASENA:-}
+      # Rutas que no se rastrean ni atacan para no perder la sesión ni alterar la cuenta de prueba.
+      Egida__Escaneo__Objetivos__0__Autenticacion__RutasExcluidas__0: /rest/user/logout.*
+      Egida__Escaneo__Objetivos__0__Autenticacion__RutasExcluidas__1: /rest/user/change-password.*
+      Egida__Escaneo__Objetivos__0__Autenticacion__RutasExcluidas__2: /rest/user/reset-password.*
+      Egida__Escaneo__Objetivos__0__Autenticacion__RutasExcluidas__3: /rest/2fa/.*
+      Egida__Escaneo__Objetivos__0__Autenticacion__RutasExcluidas__4: /dataerasure.*
       Zap__Url: http://zap:8080
       Zap__ClaveApi: ${ZAP_API_KEY}
       IA__Url: http://egida-ia:8000

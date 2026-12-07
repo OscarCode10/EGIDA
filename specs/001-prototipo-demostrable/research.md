@@ -22,6 +22,7 @@ Cada decisión sigue el formato: Decisión / Justificación / Alternativas consi
   - *Spider AJAX (navegador headless)*: descubre más rutas en SPAs, pero suma ~1 GB de RAM y tiempo; queda como mejora futura.
   - *Bajar el umbral de alerta a Media*: cambia el requisito de la tesis; se rechaza.
 - **Validación temprana obligatoria (Fase C)**: escanear Juice Shop con el perfil demo y confirmar que hay **al menos un hallazgo Alto** en menos de 3 min. Si no lo hay, ajustar URLs semilla y política antes de seguir.
+- **Nota (2026-12-06, medición)**: se añadieron de forma opcional por objetivo el **spider AJAX** (Firefox headless, 1 ventana, máx. 60 s) y el **escaneo autenticado** (login vía ZAP + regla del replacer `Authorization: Bearer`). Contra Juice Shop, 2 ejecuciones locales: **84-86 s** (antes ~61 s), 28-35 hallazgos con **1 Alta** (SQLi en `/rest/user/login`); 99,8 % de las peticiones a Juice Shop llevaron la sesión (`/rest/basket/2` y `/api/Cards` respondieron 200). Sigue por debajo de 3 min. ZAP necesitó ~1,8 GB, por lo que su `mem_limit` subió a 2560m.
 
 ## R2. Control de ZAP
 

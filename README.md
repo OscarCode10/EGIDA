@@ -113,10 +113,18 @@ npm run build
 
 El pipeline de CI (`.github/workflows/ci.yml`) ejecuta lo mismo, además de `dotnet list package --vulnerable`, `pip-audit`, CodeQL (C#, Python, JS/TS) y la revisión de dependencias en los pull request.
 
+## Limitaciones del escaneo
+
+- **Escaneo autenticado** (opcional por objetivo, `Egida:Escaneo:Objetivos:{i}:Autenticacion`): ÉGIDA inicia sesión a través de ZAP y añade la cabecera `Authorization: Bearer ...` (o `Cookie`) con una regla del *replacer* limitada al origen; la regla se elimina al terminar, también ante error o tiempo excedido. Las credenciales llegan por `.env` (`JUICE_USUARIO`, `JUICE_CONTRASENA`) y solo las recibe el Worker. Si el login falla, el escaneo continúa **sin sesión** y solo queda un aviso en el log del Worker (la interfaz todavía no lo muestra).
+- El token no se renueva durante el escaneo (si caduca, el resto se hace sin sesión efectiva) y las rutas de logout o cambio de contraseña se excluyen por configuración (`RutasExcluidas`).
+- **Spider AJAX** (opcional, `UsarSpiderAjax`; tiempo en `Egida:Escaneo:SegundosSpiderAjax`, 60 s por defecto) con Firefox headless de ZAP. La sesión llega por cabecera, pero la SPA no tiene el token en `localStorage`/cookie, así que su interfaz navega como usuario anónimo (en Juice Shop, `/rest/user/whoami` lee la cookie y devuelve un usuario vacío). Las rutas autenticadas se cubren con URL semilla (`/api/Cards`, `/rest/basket/2`).
+- El spider AJAX genera ruido de `socket.io` (alertas "Session ID in URL Rewrite" de severidad Media).
+- ZAP necesita más memoria por el navegador: `mem_limit: 2560m` (antes 1536m).
+
 ## Trabajo futuro
 
 - Cola de trabajos con **Hangfire** en lugar del sondeo de PostgreSQL.
 - **Redis** como backplane de SignalR y caché para escalar horizontalmente.
-- **Spider AJAX** de ZAP para aplicaciones SPA (hoy solo spider tradicional con URL semilla).
+- Mostrar en la interfaz el aviso "escaneo sin sesión" cuando falla el login (requiere un campo nuevo en `escaneos`), renovar el token durante escaneos largos e inyectar la sesión en el navegador del spider AJAX (script de autenticación de ZAP).
 - Módulos de **Métricas** y **Reportes** (pendientes en la interfaz).
 - Despliegue en la nube (fuera del alcance del prototipo).
