@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "001-*"
+  pull_request:
+
+# Permisos mínimos por defecto; cada job solo amplía lo que necesita.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dotnet:
+    name: .NET (build, pruebas, paquetes vulnerables)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.x
+
+      - name: Restaurar
+        run: dotnet restore Egida.slnx
+
+      - name: Compilar (Release)
+        run: dotnet build Egida.slnx -c Release --no-restore
+
+      # Egida.Api.Tests usa Testcontainers (PostgreSQL): ubuntu-latest trae Docker.
+      - name: Pruebas
+        run: dotnet test Egida.slnx -c Release --no-build --verbosity normal
+
+      - name: Paquetes NuGet vulnerables
+        shell: bash
+        run: |
+          dotnet list Egida.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerables.txt
+          if grep -q "has the following vulnerable packages" vulnerables.txt; then
+            echo "::error::Hay paquetes NuGet con vulnerabilidades conocidas."
+            exit 1
+          fi
+
+  ia:
+    name: Python egida-ia (pytest, pip-audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: egida-ia
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: egida-ia/uv.lock
+
+      - name: Instalar dependencias
+        run: uv sync --locked
+
+      - name: Pruebas
+        run: uv run pytest
+
+      - name: Auditoría de dependencias
+        run: uv run pip-audit
+
+  web:
+    name: Web egida-web (lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: egida-web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: egida-web/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [csharp, python, javascript-typescript]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  dependency-review:
+    name: Revisión de dependencias (PR)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
