@@ -1,0 +1,122 @@
+# ÉGIDA
+
+Prototipo de tesis de una plataforma de escaneo de seguridad de aplicaciones web (DAST). Un cliente registra sus activos (solo URL de una lista blanca del entorno aislado) y solicita escaneos. El Worker los ejecuta con OWASP ZAP, clasifica los hallazgos en 4 severidades y en OWASP Top 10:2025, los prioriza con un microservicio de IA (Prioridad IA y probabilidad de falso positivo) y envía una alerta por correo si hay hallazgos de severidad Alta. La web muestra todo en tiempo real con SignalR.
+
+Especificación y guion de la demo: [specs/001-prototipo-demostrable/quickstart.md](specs/001-prototipo-demostrable/quickstart.md) (plan en [plan.md](specs/001-prototipo-demostrable/plan.md)).
+
+## Requisitos
+
+- Docker Desktop (WSL 2 en Windows 11) con al menos 6 GB de RAM asignados.
+- Puertos libres: 5173 (web) y 5080 (API).
+- Una cuenta SMTP real para las alertas (por defecto Gmail con contraseña de aplicación).
+- Solo para correr pruebas fuera de Docker: .NET SDK 10, Python 3.12 con [uv](https://docs.astral.sh/uv/) y Node 22 LTS (mínimo 20.19).
+
+## Levantar el sistema
+
+La configuración va en `.env` (plantilla: `.env.example`). En esta rama el `.env` se versiona a propósito para que el equipo comparta el mismo entorno de demo; no copies sus valores a otros sitios.
+
+```powershell
+docker compose up -d --build
+```
+
+```powershell
+docker compose ps
+```
+
+Todos los servicios deben quedar `running` / `healthy` (ZAP puede tardar unos 60 s). Para apagar: `docker compose down` (agrega `-v` para borrar también los datos de PostgreSQL).
+
+| Servicio | URL |
+|---|---|
+| Web (React) | http://localhost:5173 |
+| API REST | http://localhost:5080 (salud: `/salud`) |
+| Hub SignalR | http://localhost:5080/hubs/notificaciones |
+
+PostgreSQL, ZAP, Juice Shop y egida-ia no publican puertos; solo se alcanzan desde la red interna de Docker.
+
+## Usuarios semilla
+
+La API los crea al arrancar:
+
+| Rol | Correo por defecto |
+|---|---|
+| Administrador | `admin@egida.test` |
+| Cliente | `cliente@egida.test` |
+
+Las contraseñas no se documentan aquí: se definen en `.env` (`SEMILLA_ADMIN_CONTRASENA`, `SEMILLA_CLIENTE_CONTRASENA`), que llegan a la API como `Semilla__AdminContrasena` y `Semilla__ClienteContrasena`. Los correos se pueden cambiar con `SEMILLA_ADMIN_CORREO` y `SEMILLA_CLIENTE_CORREO` para recibir las alertas en una bandeja real.
+
+## Arquitectura (contenedores)
+
+```mermaid
+flowchart LR
+  U((Navegador)) -->|5173| WEB[web<br/>nginx + React]
+  WEB -->|/api, /hubs| API[api<br/>ASP.NET Core 10<br/>REST + SignalR]
+  U -.->|5080| API
+  API --> DB[(postgres 17)]
+  DB -. LISTEN/NOTIFY .-> API
+  WK[worker<br/>.NET 10] --> DB
+  WK -->|API REST| ZAP[zap<br/>OWASP ZAP]
+  WK -->|POST /analizar| IA[egida-ia<br/>FastAPI + scikit-learn]
+  WK -->|SMTP| MAIL[[Servidor SMTP externo]]
+  ZAP -->|escaneo| JS[juice-shop<br/>objetivo autorizado]
+
+  subgraph red-app
+    WEB
+    API
+    DB
+    WK
+    IA
+    ZAP
+  end
+  subgraph red-objetivos [red-objetivos: internal, sin Internet]
+    JS
+  end
+```
+
+- **api**: autenticación JWT por roles, activos, solicitud de escaneos (responde 202 y encola), consultas y dashboard. Migra la base y siembra usuarios al arrancar.
+- **worker**: toma escaneos pendientes, ejecuta ZAP, clasifica hallazgos, llama a la IA (con reintentos si no está disponible) y envía alertas por correo (outbox con 3 intentos).
+- **egida-ia**: modelo RandomForest entrenado con un dataset sintético; asigna Prioridad IA y probabilidad de falso positivo.
+- Los eventos de tiempo real viajan por `LISTEN/NOTIFY` de PostgreSQL desde el Worker hasta la API, que los reenvía por SignalR.
+
+## Pruebas
+
+Desde la raíz del repo, un comando a la vez:
+
+```powershell
+dotnet test Egida.slnx
+```
+
+Las pruebas de integración de la API usan Testcontainers, así que Docker debe estar en marcha.
+
+```powershell
+cd egida-ia
+```
+
+```powershell
+uv run pytest
+```
+
+```powershell
+cd ..\egida-web
+```
+
+```powershell
+npm ci
+```
+
+```powershell
+npm run lint
+```
+
+```powershell
+npm run build
+```
+
+El pipeline de CI (`.github/workflows/ci.yml`) ejecuta lo mismo, además de `dotnet list package --vulnerable`, `pip-audit`, CodeQL (C#, Python, JS/TS) y la revisión de dependencias en los pull request.
+
+## Trabajo futuro
+
+- Cola de trabajos con **Hangfire** en lugar del sondeo de PostgreSQL.
+- **Redis** como backplane de SignalR y caché para escalar horizontalmente.
+- **Spider AJAX** de ZAP para aplicaciones SPA (hoy solo spider tradicional con URL semilla).
+- Módulos de **Métricas** y **Reportes** (pendientes en la interfaz).
+- Despliegue en la nube (fuera del alcance del prototipo).
