@@ -78,10 +78,15 @@ public sealed class EscanerFalso : IEscaner
         _ => Task.FromResult<IReadOnlyList<DatosHallazgo>>([]);
     public int Llamadas { get; private set; }
 
-    public Task<IReadOnlyList<DatosHallazgo>> EscanearAsync(ObjetivoPermitido objetivo, string urlActivo, CancellationToken ct)
+    /// <summary>Avance que se informa antes de <see cref="Comportamiento"/> (simula las fases de ZAP).</summary>
+    public List<(FaseEscaneo Fase, int? ProgresoFase)> Fases { get; } = [];
+
+    public async Task<IReadOnlyList<DatosHallazgo>> EscanearAsync(ObjetivoPermitido objetivo, string urlActivo,
+        IReportadorProgresoEscaneo progreso, CancellationToken ct)
     {
         Llamadas++;
-        return Comportamiento(ct);
+        foreach (var (fase, p) in Fases) await progreso.ReportarAsync(fase, p, ct: ct);
+        return await Comportamiento(ct);
     }
 }
 

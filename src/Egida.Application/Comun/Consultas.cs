@@ -82,9 +82,26 @@ public static class Consultas
                     Contar(Severidad.Informativa)),
                 new SolicitanteDto(f.s.Id, f.s.Nombre, f.s.Rol.ToString()),
                 alerta is null ? null : new AlertaMinDto(alerta.Id, alerta.EstadoEnvio.ToString()),
-                f.e.Perfil.ToString());
+                f.e.Perfil.ToString(),
+                AProgresoDto(f.e));
         }).ToList();
     }
+
+    public static ProgresoEscaneoDto AProgresoDto(Escaneo e) => new(
+        e.FaseActual?.ToString(), e.FaseActual is { } f ? FasesEscaneo.Etiqueta(f) : null,
+        e.ProgresoFase, e.ProgresoGlobal, e.UrlsDescubiertas, e.FaseIniciadaEn,
+        e.FaseFallo?.ToString(), e.FaseFallo is { } ff ? FasesEscaneo.Etiqueta(ff) : null,
+        FasesEscaneo.Estados(e).Select(x => new FaseProgresoDto(x.Fase.ToString(), FasesEscaneo.Etiqueta(x.Fase),
+            ClaveEstado(x.Estado))).ToList());
+
+    public static string ClaveEstado(EstadoFase estado) => estado switch
+    {
+        EstadoFase.EnCurso => "en_curso",
+        EstadoFase.Completada => "completada",
+        EstadoFase.Omitida => "omitida",
+        EstadoFase.Fallida => "fallida",
+        _ => "pendiente",
+    };
 
     public static async Task<List<AlertaDto>> ProyectarAlertasAsync(IEgidaDbContext db,
         IQueryable<Alerta> alertas, int limite, CancellationToken ct)

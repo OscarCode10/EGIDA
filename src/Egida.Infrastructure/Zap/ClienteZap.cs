@@ -50,12 +50,14 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
     public PerfilEscaneo Perfil => perfil;
 
     public async Task<IReadOnlyList<DatosHallazgo>> EscanearAsync(ObjetivoPermitido objetivo, string urlActivo,
-        CancellationToken ct)
+        IReportadorProgresoEscaneo progreso, CancellationToken ct)
     {
         var origen = UrlNormalizada.Crear(objetivo.Url).Origen;
         var o = opcionesEscaneo.Value.Perfil(perfil);
         var contexto = $"egida-{Guid.NewGuid():N}";
+        var avance = new Avance(this, progreso, origen);
 
+        await avance.FaseAsync(FaseEscaneo.Preparacion, 0, ct);
         await LlamarAsync("core/action/newSession/", ct, ("overwrite", "true"));
         var contextoId = Cadena(await LlamarAsync("context/action/newContext/", ct, ("contextName", contexto)), "contextId");
         string? reglaSesion = null;
@@ -65,12 +67,20 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
             // Alcance: solo el origen autorizado (segunda barrera además de la lista blanca, FR-013).
             await LlamarAsync("context/action/includeInContext/", ct,
                 ("contextName", contexto), ("regex", RegexOrigen(origen)));
+            await avance.FaseAsync(FaseEscaneo.Preparacion, 100, ct);
 
             if (objetivo.Autenticacion is { } autenticacion)
-                reglaSesion = await AutenticarAsync(autenticacion, origen, contexto, ct);
-
-            foreach (var ruta in new[] { "/" }.Concat(objetivo.UrlsSemilla))
             {
+                // Misma regla que PlanFases: sin configuración válida la fase InicioSesion está omitida.
+                if (PlanFases.UsaInicioSesion(objetivo)) await avance.FaseAsync(FaseEscaneo.InicioSesion, 0, ct);
+                reglaSesion = await AutenticarAsync(autenticacion, origen, contexto, ct);
+            }
+
+            var semillas = new[] { "/" }.Concat(objetivo.UrlsSemilla).ToList();
+            for (var i = 0; i < semillas.Count; i++)
+            {
+                var ruta = semillas[i];
+                await avance.FaseAsync(FaseEscaneo.UrlsSemilla, i * 100 / semillas.Count, ct);
                 try
                 {
                     await LlamarAsync("core/action/accessUrl/", ct, ("url", origen + ruta), ("followRedirects", "false"));
@@ -81,36 +91,45 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
                 }
             }
 
+            await avance.FaseAsync(FaseEscaneo.Spider, 0, ct);
             var spider = Cadena(await LlamarAsync("spider/action/scan/", ct, ("url", origen), ("contextName", contexto),
                 ("recurse", "true"), ("subtreeOnly", "true")), "scan");
-            await EsperarAsync("spider/view/status/", spider, o.SegundosSpider, ct);
+            await EsperarAsync("spider/view/status/", spider, o.SegundosSpider, FaseEscaneo.Spider, avance, ct);
             await LlamarAsync("spider/action/stop/", ct, ("scanId", spider));
+            await avance.UrlsAsync(FaseEscaneo.Spider, 100, true, ct);
 
             // El perfil puede desactivar el spider AJAX (Completo: el navegador headless no cabe en su memoria).
-            if (objetivo.UsarSpiderAjax && o.SpiderAjax)
+            if (PlanFases.UsaSpiderAjax(objetivo, o))
             {
                 ajaxIniciado = true;
-                await SpiderAjaxAsync(origen, contexto, o.SegundosSpiderAjax, ct);
+                await SpiderAjaxAsync(origen, contexto, o.SegundosSpiderAjax, avance, ct);
                 ajaxIniciado = false;
+                await avance.UrlsAsync(FaseEscaneo.SpiderAjax, 100, true, ct);
             }
 
-            await EsperarPasivoAsync(o.SegundosPasivo, ct);
+            await EsperarPasivoAsync(o.SegundosPasivo, FaseEscaneo.AnalisisPasivo, avance, ct);
 
             if (o.EscaneoActivo)
             {
+                await avance.FaseAsync(FaseEscaneo.EscaneoActivo, 0, ct);
                 await PrepararPoliticaAsync(o, ct);
                 var activo = Cadena(await LlamarAsync("ascan/action/scan/", ct, ("url", origen), ("recurse", "true"),
                     ("inScopeOnly", "false"), ("scanPolicyName", o.Politica), ("contextId", contextoId)), "scan");
-                await EsperarAsync("ascan/view/status/", activo, o.SegundosEscaneoActivo, ct);
+                await EsperarAsync("ascan/view/status/", activo, o.SegundosEscaneoActivo, FaseEscaneo.EscaneoActivo,
+                    avance, ct, PorcentajeSinEsperaPasiva);
                 await LlamarAsync("ascan/action/stop/", ct, ("scanId", activo));
-                await EsperarPasivoAsync(15, ct);
+                await EsperarPasivoAsync(PlanFases.SegundosPasivoTrasActivo, FaseEscaneo.EscaneoActivo, avance, ct,
+                    PorcentajeSinEsperaPasiva);
+                await avance.UrlsAsync(FaseEscaneo.EscaneoActivo, 100, true, ct);
             }
 
+            await avance.FaseAsync(FaseEscaneo.Normalizacion, 0, ct);
             var alertas = await LlamarAsync("core/view/alerts/", ct, ("baseurl", origen), ("start", "0"), ("count", "10000"));
             var hallazgos = NormalizadorAlertasZap.Normalizar(alertas.GetProperty("alerts"))
                 .Where(h => h.UrlAfectada.StartsWith(origen, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             log.LogInformation("ZAP devolvió {Total} hallazgos para {Origen}", hallazgos.Count, origen);
+            await avance.FaseAsync(FaseEscaneo.Normalizacion, 50, ct);
             return hallazgos;
         }
         finally
@@ -261,15 +280,17 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
     /// contexto. Se detiene al vencer el tiempo. La sesión llega por la regla del replacer (cabecera); la SPA no
     /// ve el token en localStorage, así que su interfaz navega como usuario anónimo.
     /// </summary>
-    private async Task SpiderAjaxAsync(string origen, string contexto, int segundosMax, CancellationToken ct)
+    private async Task SpiderAjaxAsync(string origen, string contexto, int segundosMax, Avance avance, CancellationToken ct)
     {
+        await avance.FaseAsync(FaseEscaneo.SpiderAjax, 0, ct);
         await LlamarAsync("ajaxSpider/action/setOptionBrowserId/", ct, ("String", NavegadorAjax));
         await LlamarAsync("ajaxSpider/action/setOptionNumberOfBrowsers/", ct, ("Integer", "1"));
         await LlamarAsync("ajaxSpider/action/setOptionMaxDuration/", ct,
             ("Integer", Math.Max(1, (segundosMax + 59) / 60).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         await LlamarAsync("ajaxSpider/action/scan/", ct, ("url", origen), ("contextName", contexto), ("subtreeOnly", "true"));
 
-        var limite = DateTimeOffset.UtcNow.AddSeconds(segundosMax);
+        var inicio = DateTimeOffset.UtcNow;
+        var limite = inicio.AddSeconds(segundosMax);
         var termino = false;
         while (DateTimeOffset.UtcNow < limite)
         {
@@ -278,6 +299,9 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
                 termino = true;
                 break;
             }
+            // Progreso por tiempo (el spider AJAX no expone porcentaje) y resultados del navegador como URLs.
+            var resultados = Entero(await IntentarAsync("ajaxSpider/view/numberOfResults/", ct), "numberOfResults");
+            await avance.ReportarAsync(FaseEscaneo.SpiderAjax, PorcentajeTiempo(inicio, segundosMax), resultados, ct);
             await Task.Delay(TimeSpan.FromSeconds(2), ct);
         }
         if (!termino)
@@ -325,25 +349,103 @@ public sealed class ClienteZap(HttpClient http, IOptions<OpcionesZap> opcionesZa
                 ("scanPolicyName", o.Politica));
     }
 
-    private async Task EsperarAsync(string vista, string scanId, int segundosMax, CancellationToken ct)
+    /// <summary>
+    /// Espera un escaneo de ZAP (spider o activo) hasta el 100 % o el tiempo máximo. El avance de la fase es el
+    /// mayor entre el % que informa ZAP y el % de tiempo consumido (la fase acaba con lo que ocurra primero).
+    /// </summary>
+    private async Task EsperarAsync(string vista, string scanId, int segundosMax, FaseEscaneo fase, Avance avance,
+        CancellationToken ct, Func<int, int>? escala = null)
     {
-        var limite = DateTimeOffset.UtcNow.AddSeconds(segundosMax);
+        var inicio = DateTimeOffset.UtcNow;
+        var limite = inicio.AddSeconds(segundosMax);
         while (DateTimeOffset.UtcNow < limite)
         {
             var estado = Cadena(await LlamarAsync(vista, ct, ("scanId", scanId)), "status");
+            var porcentaje = int.TryParse(estado, out var p) ? Math.Clamp(p, 0, 100) : 0;
+            var avanceFase = Math.Max(porcentaje, PorcentajeTiempo(inicio, segundosMax));
+            await avance.UrlsAsync(fase, escala?.Invoke(avanceFase) ?? avanceFase, false, ct);
             if (estado == "100") return;
             await Task.Delay(TimeSpan.FromSeconds(2), ct);
         }
         log.LogInformation("Se alcanzó el tiempo máximo de {Vista} ({Segundos} s); se detiene", vista, segundosMax);
     }
 
-    private async Task EsperarPasivoAsync(int segundosMax, CancellationToken ct)
+    /// <summary>
+    /// Espera a que el análisis pasivo vacíe su cola (pscan/view/recordsToScan). Avance: registros ya analizados
+    /// respecto a los que había al empezar, o el tiempo consumido si es mayor.
+    /// </summary>
+    private async Task EsperarPasivoAsync(int segundosMax, FaseEscaneo fase, Avance avance, CancellationToken ct,
+        Func<int, int>? escala = null)
     {
-        var limite = DateTimeOffset.UtcNow.AddSeconds(segundosMax);
+        var inicio = DateTimeOffset.UtcNow;
+        var limite = inicio.AddSeconds(segundosMax);
+        int? inicial = null;
         while (DateTimeOffset.UtcNow < limite)
         {
-            if (Cadena(await LlamarAsync("pscan/view/recordsToScan/", ct), "recordsToScan") == "0") return;
+            var texto = Cadena(await LlamarAsync("pscan/view/recordsToScan/", ct), "recordsToScan");
+            var pendientes = int.TryParse(texto, out var n) ? Math.Max(0, n) : 0;
+            inicial ??= Math.Max(1, pendientes);
+            var porRegistros = pendientes == 0 ? 100 : (inicial.Value - Math.Min(pendientes, inicial.Value)) * 100 / inicial.Value;
+            var avanceFase = Math.Max(porRegistros, PorcentajeTiempo(inicio, segundosMax));
+            await avance.ReportarAsync(fase, escala?.Invoke(avanceFase) ?? avanceFase, null, ct);
+            if (pendientes == 0) return;
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+    }
+
+    /// <summary>
+    /// En la fase EscaneoActivo el escaneo de ZAP es el 0–90 % y la espera pasiva posterior el 90–100 %.
+    /// </summary>
+    private static int PorcentajeSinEsperaPasiva(int p) => p * 90 / 100;
+
+    private static int PorcentajeTiempo(DateTimeOffset inicio, int segundosMax) =>
+        segundosMax <= 0 ? 100 : Math.Clamp((int)((DateTimeOffset.UtcNow - inicio).TotalSeconds * 100 / segundosMax), 0, 100);
+
+    /// <summary>Consulta informativa: devuelve null ante cualquier error (no debe interrumpir el escaneo).</summary>
+    private async Task<JsonElement?> IntentarAsync(string ruta, CancellationToken ct, params (string Clave, string Valor)[] parametros)
+    {
+        try
+        {
+            return await LlamarAsync(ruta, ct, parametros);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static int? Entero(JsonElement? e, string propiedad) =>
+        e is { ValueKind: JsonValueKind.Object } v && v.TryGetProperty(propiedad, out var p)
+        && int.TryParse(p.ToString(), out var n) ? n : null;
+
+    /// <summary>
+    /// Avance de un escaneo: reenvía las fases al reportador y cuenta las URLs conocidas del origen
+    /// (core/view/urls con baseurl; ZAP 2.17 no tiene numberOfUrls) como máximo cada <see cref="IntervaloUrls"/>.
+    /// </summary>
+    private sealed class Avance(ClienteZap zap, IReportadorProgresoEscaneo progreso, string origen)
+    {
+        public static readonly TimeSpan IntervaloUrls = TimeSpan.FromSeconds(6);
+        private DateTimeOffset _ultimoConteo = DateTimeOffset.MinValue;
+
+        public Task FaseAsync(FaseEscaneo fase, int progresoFase, CancellationToken ct) =>
+            progreso.ReportarAsync(fase, progresoFase, null, ct);
+
+        public Task ReportarAsync(FaseEscaneo fase, int progresoFase, int? urls, CancellationToken ct) =>
+            progreso.ReportarAsync(fase, progresoFase, urls, ct);
+
+        /// <summary>Reporta el avance con el número de URLs del árbol de sitios (si toca contarlas).</summary>
+        public async Task UrlsAsync(FaseEscaneo fase, int progresoFase, bool forzarConteo, CancellationToken ct)
+        {
+            int? urls = null;
+            if (forzarConteo || DateTimeOffset.UtcNow - _ultimoConteo >= IntervaloUrls)
+            {
+                _ultimoConteo = DateTimeOffset.UtcNow;
+                var r = await zap.IntentarAsync("core/view/urls/", ct, ("baseurl", origen));
+                if (r is { ValueKind: JsonValueKind.Object } v && v.TryGetProperty("urls", out var lista)
+                    && lista.ValueKind == JsonValueKind.Array)
+                    urls = lista.GetArrayLength();
+            }
+            await progreso.ReportarAsync(fase, progresoFase, urls, ct);
         }
     }
 

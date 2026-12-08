@@ -6,6 +6,7 @@ import type { Escaneo, Hallazgo, Severidad } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
 import { BotonesReporte } from "../componentes/BotonesReporte";
 import { EstadoCorreo, EstadoEscaneo, InsigniaPerfil } from "../componentes/Insignias";
+import { ProgresoEscaneo } from "../componentes/ProgresoEscaneo";
 import { duracion, fecha } from "../componentes/formato";
 import { TablaHallazgos, type Orden } from "../componentes/TablaHallazgos";
 
@@ -60,7 +61,22 @@ export function DetalleEscaneo() {
           . Esta página se actualiza sola; puedes seguir navegando.
         </div>
       )}
-      {e.estado === "Fallido" && <div className="aviso error">El escaneo falló: {e.motivoFallo}</div>}
+      {e.estado === "EnCurso" && (
+        <section className="tarjeta">
+          <h2>Progreso</h2>
+          <ProgresoEscaneo progreso={e.progreso} estado={e.estado} />
+        </section>
+      )}
+      {e.estado === "Fallido" && (
+        <>
+          <div className="aviso error">El escaneo falló: {e.motivoFallo}</div>
+          {e.progreso?.faseFallo && (
+            <section className="tarjeta">
+              <ProgresoEscaneo progreso={e.progreso} estado={e.estado} />
+            </section>
+          )}
+        </>
+      )}
 
       {terminado && (
         <>

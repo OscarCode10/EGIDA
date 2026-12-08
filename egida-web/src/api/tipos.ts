@@ -66,6 +66,37 @@ export interface Escaneo {
   solicitadoPor: { id: string; nombre: string; rol: Rol };
   alerta: { id: string; estadoEnvio: EstadoEnvio } | null;
   perfil: PerfilEscaneo;
+  progreso: ProgresoEscaneoDto;
+}
+
+/** Estado de una fase en el stepper del progreso. */
+export type EstadoFase = "pendiente" | "en_curso" | "completada" | "omitida" | "fallida";
+
+export interface FaseProgresoDto {
+  clave: string;
+  etiqueta: string;
+  estado: EstadoFase;
+}
+
+/** Progreso por fases (GET /api/escaneos[/{id}] y carga del evento SignalR ProgresoEscaneo). */
+export interface ProgresoEscaneoDto {
+  fase: string | null;
+  faseEtiqueta: string | null;
+  progresoFase: number | null;
+  progresoGlobal: number;
+  urlsDescubiertas: number | null;
+  faseIniciadaEn: string | null;
+  faseFallo: string | null;
+  faseFalloEtiqueta: string | null;
+  fases: FaseProgresoDto[];
+}
+
+/** Carga del evento SignalR ProgresoEscaneo. */
+export interface EventoProgresoEscaneo {
+  escaneoId: string;
+  activoId: string;
+  estado: EstadoEscaneo;
+  progreso: ProgresoEscaneoDto;
 }
 
 export interface Hallazgo {

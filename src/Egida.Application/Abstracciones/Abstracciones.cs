@@ -75,8 +75,34 @@ public interface IEscaner
     /// <summary>Perfil (carril) que atiende esta instancia; cada perfil tiene su propio ZAP.</summary>
     PerfilEscaneo Perfil { get; }
 
-    /// <summary>Ejecuta su perfil sobre el objetivo y devuelve hallazgos normalizados.</summary>
-    Task<IReadOnlyList<DatosHallazgo>> EscanearAsync(ObjetivoPermitido objetivo, string urlActivo, CancellationToken ct);
+    /// <summary>
+    /// Ejecuta su perfil sobre el objetivo y devuelve hallazgos normalizados. Informa el avance por
+    /// <paramref name="progreso"/> (fases en orden; el reportador aplica el throttling).
+    /// </summary>
+    Task<IReadOnlyList<DatosHallazgo>> EscanearAsync(ObjetivoPermitido objetivo, string urlActivo,
+        IReportadorProgresoEscaneo progreso, CancellationToken ct);
+}
+
+/// <summary>
+/// Avance del escaneo en curso (lo implementa Application sin que Infrastructure conozca EF). Nunca lanza
+/// excepciones salvo la cancelación: un fallo al reportar no debe tumbar el escaneo.
+/// </summary>
+public interface IReportadorProgresoEscaneo
+{
+    /// <param name="fase">Fase actual (no retrocede).</param>
+    /// <param name="progresoFase">0–100 dentro de la fase, o null si no se puede medir.</param>
+    /// <param name="urlsDescubiertas">URLs conocidas del objetivo hasta ahora (null = sin dato nuevo).</param>
+    Task ReportarAsync(FaseEscaneo fase, int? progresoFase = null, int? urlsDescubiertas = null,
+        CancellationToken ct = default);
+}
+
+/// <summary>Reportador que descarta el avance (pruebas y usos sin seguimiento).</summary>
+public sealed class SinProgreso : IReportadorProgresoEscaneo
+{
+    public static readonly SinProgreso Instancia = new();
+
+    public Task ReportarAsync(FaseEscaneo fase, int? progresoFase = null, int? urlsDescubiertas = null,
+        CancellationToken ct = default) => Task.CompletedTask;
 }
 
 public sealed record ResultadoIA(Guid HallazgoId, PrioridadIA Prioridad, decimal ProbabilidadFalsoPositivo, string Justificacion);
@@ -104,6 +130,9 @@ public static class TiposEvento
     public const string HallazgosAnalizados = nameof(HallazgosAnalizados);
     public const string AlertaCreada = nameof(AlertaCreada);
     public const string AlertaEnvioActualizado = nameof(AlertaEnvioActualizado);
+
+    /// <summary>Avance por fases del escaneo en curso (con throttling: máx. 1 cada ~2 s por escaneo).</summary>
+    public const string ProgresoEscaneo = nameof(ProgresoEscaneo);
 }
 
 public interface IPublicadorEventos

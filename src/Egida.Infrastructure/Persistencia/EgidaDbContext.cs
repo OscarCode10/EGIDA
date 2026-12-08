@@ -54,6 +54,10 @@ public sealed class EgidaDbContext(DbContextOptions<EgidaDbContext> opciones) : 
             // Texto NOT NULL; la migración PerfilEscaneo pone DEFAULT 'Rapido' para las filas existentes.
             e.Property(x => x.Perfil).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.MotivoFallo).HasMaxLength(500);
+            // Progreso por fases (migración ProgresoFasesEscaneo): progreso_global NOT NULL DEFAULT 0.
+            e.Property(x => x.FaseActual).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.FaseFallo).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.FasesOmitidas).HasMaxLength(200);
             e.HasOne<Activo>().WithMany().HasForeignKey(x => x.ActivoId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.SolicitadoPorId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(x => x.EsFinal);

@@ -91,6 +91,28 @@ public class ColaEscaneosTests(FabricaApiEgida api) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Interrumpido_guarda_la_fase_en_curso_como_fase_de_fallo()
+    {
+        var cola = new ColaEscaneosPostgres(_fuente);
+        var ids = await CrearPendientesAsync(1, DateTimeOffset.UtcNow.AddHours(-1));
+        Assert.Equal(ids[0], await cola.TomarSiguienteAsync(PerfilEscaneo.Rapido, CancellationToken.None));
+        await using (var cmd = _fuente.CreateCommand(
+            "UPDATE escaneos SET fase_actual = 'Spider', progreso_fase = 40 WHERE id = $1"))
+        {
+            cmd.Parameters.Add(new Npgsql.NpgsqlParameter { Value = ids[0] });
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        await cola.MarcarInterrumpidosAsync(CancellationToken.None);
+
+        var e = await LeerAsync(ids[0]);
+        Assert.Equal(EstadoEscaneo.Fallido, e.Estado);
+        Assert.Equal(FaseEscaneo.Spider, e.FaseFallo);
+        Assert.Null(e.FaseActual);
+        Assert.Null(e.ProgresoFase);
+    }
+
+    [Fact]
     public async Task Consumidores_concurrentes_no_toman_el_mismo_escaneo()
     {
         const int total = 20;

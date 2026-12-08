@@ -66,7 +66,20 @@ Cuerpo **opcional** `{ "perfil": "Rapido" | "Completo" }` (sin distinguir mayús
 
 ### `GET /api/escaneos?activoId={id}&limite={n}&estado={Pendiente|EnCurso|Terminado|Fallido}` — C, A
 `estado` es opcional (la página Reportes usa `estado=Terminado`); un valor desconocido → **400** `validacion`.
-- **200**: lista ordenada por `solicitadoEn` desc (límite por defecto 20, máximo 100). Cada elemento trae `id`, `activo {id, nombre, url, propietario}`, `estado`, `solicitadoEn`, `iniciadoEn`, `finalizadoEn`, `motivoFallo`, `totalHallazgos`, `conteoPorSeveridad {alta, media, baja, informativa}` y `perfil` (`Rapido` | `Completo`).
+- **200**: lista ordenada por `solicitadoEn` desc (límite por defecto 20, máximo 100). Cada elemento trae `id`, `activo {id, nombre, url, propietario}`, `estado`, `solicitadoEn`, `iniciadoEn`, `finalizadoEn`, `motivoFallo`, `totalHallazgos`, `conteoPorSeveridad {alta, media, baja, informativa}`, `perfil` (`Rapido` | `Completo`) y `progreso` (ver abajo).
+
+  **`progreso`** (progreso por fases; también es la carga del evento SignalR `ProgresoEscaneo`):
+  ```json
+  { "fase": "Spider", "faseEtiqueta": "Spider", "progresoFase": 40, "progresoGlobal": 23, "urlsDescubiertas": 57,
+    "faseIniciadaEn": "…", "faseFallo": null, "faseFalloEtiqueta": null,
+    "fases": [ { "clave": "Preparacion", "etiqueta": "Preparación", "estado": "completada" },
+               { "clave": "InicioSesion", "etiqueta": "Inicio de sesión", "estado": "omitida" }, … ] }
+  ```
+  - Fases en orden de ejecución: `Preparacion`, `InicioSesion`, `UrlsSemilla`, `Spider`, `SpiderAjax`, `AnalisisPasivo`, `EscaneoActivo`, `Normalizacion`, `AnalisisIA`. `InicioSesion`, `SpiderAjax` y `EscaneoActivo` pueden quedar `omitida` según el objetivo y el perfil.
+  - `estado` de cada fase: `pendiente` | `en_curso` | `completada` | `omitida` | `fallida`.
+  - `fase`, `faseEtiqueta` y `progresoFase` (0–100) solo tienen valor mientras el escaneo está `EnCurso`; `progresoFase` puede ser `null` si la fase no se puede medir. `urlsDescubiertas` = URLs del origen conocidas por ZAP (`null` hasta el primer conteo).
+  - `progresoGlobal` (0–100): ponderado por la duración típica de cada fase aplicable; es monótono, no pasa de 99 mientras está en curso y vale 100 al terminar. Los escaneos anteriores a la migración `ProgresoFasesEscaneo` traen 0.
+  - `faseFallo`/`faseFalloEtiqueta`: fase en la que falló un escaneo `Fallido` (null si falló antes de empezar a escanear). El `motivoFallo` añade el sufijo ` (fase: <etiqueta>)` en ese caso.
 
 ### `GET /api/escaneos/perfiles` — C, A
 - **200**: perfiles de escaneo y si están disponibles en este entorno (la web habilita o no la opción Completo):

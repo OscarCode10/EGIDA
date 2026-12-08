@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using System.Web;
+using Egida.Application.Abstracciones;
 using Egida.Application.Escaneos;
 using Egida.Domain.Escaneos;
 using Egida.Infrastructure.Zap;
@@ -88,7 +89,7 @@ public class ClienteZapTests
     {
         var (cliente, m) = Crear();
 
-        var hallazgos = await cliente.EscanearAsync(Objetivo, Origen, CancellationToken.None);
+        var hallazgos = await cliente.EscanearAsync(Objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         var llamadas = Llamadas(m).ToList();
         Assert.All(llamadas, l => Assert.Equal(ClaveApi, l.Parametros["apikey"]));
@@ -132,7 +133,7 @@ public class ClienteZapTests
             ? ManejadorHttpFalso.Json("""{"message":"error interno"}""", HttpStatusCode.InternalServerError)
             : null);
 
-        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => cliente.EscanearAsync(Objetivo, Origen, CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => cliente.EscanearAsync(Objetivo, Origen, SinProgreso.Instancia, CancellationToken.None));
 
         Assert.Contains("500", ex.Message);
         Assert.DoesNotContain(ClaveApi, ex.Message);
@@ -147,7 +148,7 @@ public class ClienteZapTests
             ? ManejadorHttpFalso.Json($$"""{"scanPolicyNames":["Default Policy","{{ClienteZap.NombrePolitica}}"]}""")
             : null);
 
-        await cliente.EscanearAsync(Objetivo, Origen, CancellationToken.None);
+        await cliente.EscanearAsync(Objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         Assert.DoesNotContain(Llamadas(m), l => l.Ruta.EndsWith("ascan/action/addScanPolicy/"));
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("ascan/action/disableAllScanners/"));
@@ -159,7 +160,7 @@ public class ClienteZapTests
         var logs = new ListaLogs();
         var (cliente, m) = Crear(logs: logs);
 
-        var hallazgos = await cliente.EscanearAsync(ObjetivoAutenticado(), Origen, CancellationToken.None);
+        var hallazgos = await cliente.EscanearAsync(ObjetivoAutenticado(), Origen, SinProgreso.Instancia, CancellationToken.None);
 
         Assert.Single(hallazgos);
         var llamadas = Llamadas(m).ToList();
@@ -203,7 +204,7 @@ public class ClienteZapTests
             : null);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            cliente.EscanearAsync(ObjetivoAutenticado(ajax: true), Origen, CancellationToken.None));
+            cliente.EscanearAsync(ObjetivoAutenticado(ajax: true), Origen, SinProgreso.Instancia, CancellationToken.None));
 
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("replacer/action/removeRule/"));
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("context/action/removeContext/"));
@@ -218,7 +219,7 @@ public class ClienteZapTests
         var logs = new ListaLogs();
         var (cliente, m) = Crear(ruta => ruta.EndsWith("core/action/sendRequest/") ? ManejadorHttpFalso.Json(respuestaLogin, estado) : null, logs);
 
-        var hallazgos = await cliente.EscanearAsync(ObjetivoAutenticado(), Origen, CancellationToken.None);
+        var hallazgos = await cliente.EscanearAsync(ObjetivoAutenticado(), Origen, SinProgreso.Instancia, CancellationToken.None);
 
         Assert.Single(hallazgos);
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("core/action/sendRequest/"));
@@ -238,7 +239,7 @@ public class ClienteZapTests
             ? ManejadorHttpFalso.Json("""{"sendRequest":[{"responseHeader":"HTTP/1.1 302 Found\r\nSet-Cookie: otra=1; Path=/\r\nSet-Cookie: sesion=abc123; HttpOnly\r\n\r\n","responseBody":""}]}""")
             : null);
 
-        await cliente.EscanearAsync(objetivo, Origen, CancellationToken.None);
+        await cliente.EscanearAsync(objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         var regla = Llamadas(m).Single(l => l.Ruta.EndsWith("replacer/action/addRule/"));
         Assert.Equal("Cookie", regla.Parametros["matchString"]);
@@ -250,7 +251,7 @@ public class ClienteZapTests
     {
         var (cliente, m) = Crear();
 
-        await cliente.EscanearAsync(Objetivo, Origen, CancellationToken.None);
+        await cliente.EscanearAsync(Objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         Assert.DoesNotContain(Llamadas(m), l => l.Ruta.Contains("/replacer/") || l.Ruta.EndsWith("core/action/sendRequest/")
             || l.Ruta.EndsWith("context/action/excludeFromContext/"));
@@ -265,7 +266,7 @@ public class ClienteZapTests
     {
         var (cliente, m) = Crear();
 
-        var hallazgos = await cliente.EscanearAsync(ObjetivoAutenticado(urlLogin), Origen, CancellationToken.None);
+        var hallazgos = await cliente.EscanearAsync(ObjetivoAutenticado(urlLogin), Origen, SinProgreso.Instancia, CancellationToken.None);
 
         Assert.Single(hallazgos);
         Assert.DoesNotContain(Llamadas(m), l => l.Ruta.Contains("/replacer/") || l.Ruta.EndsWith("core/action/sendRequest/"));
@@ -277,7 +278,7 @@ public class ClienteZapTests
         var (cliente, m) = Crear();
         var objetivo = new ObjetivoPermitido { Url = Origen, Nombre = "Juice Shop", UsarSpiderAjax = true };
 
-        await cliente.EscanearAsync(objetivo, Origen, CancellationToken.None);
+        await cliente.EscanearAsync(objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         var llamadas = Llamadas(m).ToList();
         var rutas = llamadas.Select(l => l.Ruta).ToList();
@@ -297,7 +298,7 @@ public class ClienteZapTests
     {
         var (cliente, m) = Crear();
 
-        await cliente.EscanearAsync(Objetivo, Origen, CancellationToken.None);
+        await cliente.EscanearAsync(Objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         Assert.DoesNotContain(Llamadas(m), l => l.Ruta.Contains("/ajaxSpider/"));
     }
@@ -309,7 +310,7 @@ public class ClienteZapTests
         var objetivo = new ObjetivoPermitido { Url = Origen, Nombre = "Juice Shop", UsarSpiderAjax = true };
         using var limite = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cliente.EscanearAsync(objetivo, Origen, limite.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cliente.EscanearAsync(objetivo, Origen, SinProgreso.Instancia, limite.Token));
 
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("ajaxSpider/action/stop/"));
         Assert.Single(Llamadas(m), l => l.Ruta.EndsWith("context/action/removeContext/"));
@@ -321,7 +322,7 @@ public class ClienteZapTests
         var (cliente, m) = Crear(perfil: PerfilEscaneo.Completo);
         var objetivo = new ObjetivoPermitido { Url = Origen, Nombre = "Juice Shop", UsarSpiderAjax = true };
 
-        await cliente.EscanearAsync(objetivo, Origen, CancellationToken.None);
+        await cliente.EscanearAsync(objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         var llamadas = Llamadas(m).ToList();
         Assert.Equal(PerfilEscaneo.Completo, cliente.Perfil);
@@ -343,13 +344,57 @@ public class ClienteZapTests
     {
         var (cliente, m) = Crear();
 
-        await cliente.EscanearAsync(Objetivo, Origen, CancellationToken.None);
+        await cliente.EscanearAsync(Objetivo, Origen, SinProgreso.Instancia, CancellationToken.None);
 
         var politica = Llamadas(m).Single(l => l.Ruta.EndsWith("ascan/action/addScanPolicy/"));
         Assert.Equal(ClienteZap.NombrePolitica, politica.Parametros["scanPolicyName"]);
         Assert.Equal("LOW", politica.Parametros["attackStrength"]);
         Assert.DoesNotContain(Llamadas(m), l => l.Ruta.EndsWith("ascan/action/enableAllScanners/")
             || l.Ruta.EndsWith("ascan/action/disableScanners/"));
+    }
+
+    [Fact]
+    public async Task Reporta_las_fases_en_orden_con_urls_descubiertas_y_sin_login_si_no_hay_autenticacion()
+    {
+        var (cliente, _) = Crear(ruta => ruta.EndsWith("core/view/urls/")
+            ? ManejadorHttpFalso.Json($$"""{"urls":["{{Origen}}/","{{Origen}}/a","{{Origen}}/b"]}""")
+            : null);
+        var espia = new ReportadorEspia();
+
+        await cliente.EscanearAsync(Objetivo, Origen, espia, CancellationToken.None);
+
+        var fases = espia.Reportes.Select(r => r.Fase).ToList();
+        Assert.Equal(fases.Order().ToList(), fases);
+        Assert.Equal(
+            [FaseEscaneo.Preparacion, FaseEscaneo.UrlsSemilla, FaseEscaneo.Spider, FaseEscaneo.AnalisisPasivo,
+                FaseEscaneo.EscaneoActivo, FaseEscaneo.Normalizacion],
+            fases.Distinct().ToList());
+        Assert.All(espia.Reportes, r => Assert.InRange(r.ProgresoFase ?? 0, 0, 100));
+        Assert.Contains(espia.Reportes, r => r.Fase == FaseEscaneo.Spider && r.Urls == 3);
+    }
+
+    [Fact]
+    public async Task Con_login_configurado_reporta_la_fase_de_inicio_de_sesion()
+    {
+        var (cliente, _) = Crear();
+        var espia = new ReportadorEspia();
+
+        await cliente.EscanearAsync(ObjetivoAutenticado(), Origen, espia, CancellationToken.None);
+
+        Assert.Contains(espia.Reportes, r => r.Fase == FaseEscaneo.InicioSesion);
+    }
+
+    /// <summary>Guarda cada reporte de avance (sin throttling) para comprobar fases y orden.</summary>
+    private sealed class ReportadorEspia : IReportadorProgresoEscaneo
+    {
+        public List<(FaseEscaneo Fase, int? ProgresoFase, int? Urls)> Reportes { get; } = [];
+
+        public Task ReportarAsync(FaseEscaneo fase, int? progresoFase = null, int? urlsDescubiertas = null,
+            CancellationToken ct = default)
+        {
+            Reportes.Add((fase, progresoFase, urlsDescubiertas));
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]

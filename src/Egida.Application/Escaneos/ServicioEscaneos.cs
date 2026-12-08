@@ -54,7 +54,11 @@ public sealed class ServicioEscaneos(
         }
 
         await eventos.PublicarAsync(TiposEvento.EscaneoActualizado, activo.PropietarioId,
-            new { escaneoId = escaneo.Id, activoId, estado = escaneo.Estado.ToString(), motivoFallo = (string?)null, totalHallazgos = 0 }, ct);
+            new
+            {
+                escaneoId = escaneo.Id, activoId, activo = activo.Nombre, estado = escaneo.Estado.ToString(),
+                motivoFallo = (string?)null, totalHallazgos = 0, totalAltas = 0, faseFallo = (string?)null,
+            }, ct);
 
         var solicitante = await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == usuario.Id, ct);
         return new EscaneoSolicitadoDto(escaneo.Id, activoId, escaneo.Estado.ToString(), escaneo.SolicitadoEn,

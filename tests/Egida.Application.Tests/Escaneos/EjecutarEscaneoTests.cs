@@ -82,7 +82,9 @@ public class EjecutarEscaneoTests
         await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
 
         Assert.Equal(EstadoEscaneo.Fallido, escaneo.Estado);
-        Assert.Equal(MotivosFallo.TiempoExcedido, escaneo.MotivoFallo);
+        // Sin avance del escáner, el fallo ocurre en la fase inicial (Preparación).
+        Assert.Equal(EjecutorEscaneos.MotivoConFase(MotivosFallo.TiempoExcedido, FaseEscaneo.Preparacion), escaneo.MotivoFallo);
+        Assert.Equal(FaseEscaneo.Preparacion, escaneo.FaseFallo);
     }
 
     [Fact]
@@ -134,7 +136,7 @@ public class EjecutarEscaneoTests
 
         await Ejecutor(_escaner, _escanerCompleto).EjecutarAsync(escaneo.Id, CancellationToken.None);
 
-        Assert.Equal(MotivosFallo.TiempoExcedido, escaneo.MotivoFallo);
+        Assert.StartsWith(MotivosFallo.TiempoExcedido + " (fase: ", escaneo.MotivoFallo);
     }
 
     [Fact]
@@ -204,6 +206,71 @@ public class EjecutarEscaneoTests
 
         Assert.Equal(EstadoEscaneo.Terminado, escaneo.Estado);
         Assert.Equal(EstadoAnalisisIA.Pendiente, (await _db.Hallazgos.SingleAsync()).EstadoIA);
+    }
+
+    [Fact]
+    public async Task Fallo_del_escaner_indica_la_fase_en_el_motivo_y_en_el_evento()
+    {
+        var escaneo = Preparar();
+        _escaner.Fases.AddRange([(FaseEscaneo.Spider, 100), (FaseEscaneo.EscaneoActivo, 40)]);
+        _escaner.Comportamiento = _ => throw new HttpRequestException("conexión rechazada");
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Fallido, escaneo.Estado);
+        Assert.StartsWith(MotivosFallo.ObjetivoNoDisponible, escaneo.MotivoFallo);
+        Assert.EndsWith("(fase: Escaneo activo)", escaneo.MotivoFallo);
+        Assert.Equal(FaseEscaneo.EscaneoActivo, escaneo.FaseFallo);
+        var evento = _eventos.Publicados.Last(p => p.Tipo == TiposEvento.EscaneoActualizado).Datos;
+        Assert.Equal("EscaneoActivo", evento.GetType().GetProperty("faseFallo")!.GetValue(evento));
+    }
+
+    [Fact]
+    public async Task Fallo_antes_de_escanear_no_lleva_fase()
+    {
+        var escaneo = Preparar();
+        _lista.Lista.Clear();
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(MotivosFallo.ObjetivoNoAutorizado, escaneo.MotivoFallo);
+        Assert.Null(escaneo.FaseFallo);
+        Assert.DoesNotContain(_eventos.Publicados, p => p.Tipo == TiposEvento.ProgresoEscaneo);
+    }
+
+    [Fact]
+    public async Task Exito_planifica_fases_publica_progreso_y_termina_al_100()
+    {
+        var escaneo = Preparar();
+        _escaner.Fases.AddRange([(FaseEscaneo.Spider, 50), (FaseEscaneo.EscaneoActivo, 100)]);
+
+        await Ejecutor().EjecutarAsync(escaneo.Id, CancellationToken.None);
+
+        Assert.Equal(EstadoEscaneo.Terminado, escaneo.Estado);
+        Assert.Equal(100, escaneo.ProgresoGlobal);
+        Assert.Null(escaneo.FaseActual);
+        // Lista blanca de prueba: sin login ni spider AJAX.
+        Assert.Equal("InicioSesion,SpiderAjax", escaneo.FasesOmitidas);
+        var progresos = _eventos.Publicados.Where(p => p.Tipo == TiposEvento.ProgresoEscaneo).ToList();
+        Assert.True(progresos.Count >= 2);
+        var ultimo = progresos.Last().Datos;
+        var dto = (Comun.ProgresoEscaneoDto)ultimo.GetType().GetProperty("progreso")!.GetValue(ultimo)!;
+        Assert.Equal("AnalisisIA", dto.Fase); // ForzarAsync antes de la IA
+        var terminado = _eventos.Publicados.Last(p => p.Tipo == TiposEvento.EscaneoActualizado).Datos;
+        Assert.Equal("Juice Shop", terminado.GetType().GetProperty("activo")!.GetValue(terminado));
+        Assert.Equal(0, terminado.GetType().GetProperty("totalAltas")!.GetValue(terminado));
+    }
+
+    [Fact]
+    public void Motivo_con_fase_respeta_el_maximo_de_500_caracteres()
+    {
+        Assert.Equal("Interrumpido", EjecutorEscaneos.MotivoConFase("Interrumpido", null));
+        Assert.Equal("Tiempo excedido (fase: Spider AJAX)",
+            EjecutorEscaneos.MotivoConFase(MotivosFallo.TiempoExcedido, FaseEscaneo.SpiderAjax));
+
+        var largo = EjecutorEscaneos.MotivoConFase(new string('x', 600), FaseEscaneo.EscaneoActivo);
+        Assert.Equal(500, largo.Length);
+        Assert.EndsWith(" (fase: Escaneo activo)", largo);
     }
 
     private sealed class IAQueLanza : IAnalizadorIA

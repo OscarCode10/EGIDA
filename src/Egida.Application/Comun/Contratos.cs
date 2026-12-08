@@ -33,7 +33,19 @@ public sealed record AlertaMinDto(Guid Id, string EstadoEnvio);
 
 public sealed record EscaneoDto(Guid Id, ActivoResumenDto Activo, string Estado, DateTimeOffset SolicitadoEn,
     DateTimeOffset? IniciadoEn, DateTimeOffset? FinalizadoEn, string? MotivoFallo, int TotalHallazgos,
-    ConteoSeveridadDto ConteoPorSeveridad, SolicitanteDto SolicitadoPor, AlertaMinDto? Alerta, string Perfil);
+    ConteoSeveridadDto ConteoPorSeveridad, SolicitanteDto SolicitadoPor, AlertaMinDto? Alerta, string Perfil,
+    ProgresoEscaneoDto Progreso);
+
+/// <summary>Estado de una fase: pendiente | en_curso | completada | omitida | fallida.</summary>
+public sealed record FaseProgresoDto(string Clave, string Etiqueta, string Estado);
+
+/// <summary>
+/// Progreso por fases (GET /api/escaneos y /api/escaneos/{id}; también la carga del evento ProgresoEscaneo).
+/// <c>Fase</c> es null si el escaneo no ha empezado o ya terminó; <c>FaseFallo</c> indica dónde falló.
+/// </summary>
+public sealed record ProgresoEscaneoDto(string? Fase, string? FaseEtiqueta, int? ProgresoFase, int ProgresoGlobal,
+    int? UrlsDescubiertas, DateTimeOffset? FaseIniciadaEn, string? FaseFallo, string? FaseFalloEtiqueta,
+    IReadOnlyList<FaseProgresoDto> Fases);
 
 public sealed record IaDto(string Estado, string? Prioridad, decimal? ProbabilidadFalsoPositivo,
     bool? EsPosibleFalsoPositivo, string? Justificacion, string? VersionModelo);

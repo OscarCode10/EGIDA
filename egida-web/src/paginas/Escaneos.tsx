@@ -4,6 +4,7 @@ import { api } from "../api/cliente";
 import type { Escaneo } from "../api/tipos";
 import { useSesion } from "../autenticacion/ContextoSesion";
 import { EstadoEscaneo, InsigniaPerfil } from "../componentes/Insignias";
+import { ProgresoEscaneo } from "../componentes/ProgresoEscaneo";
 import { duracion, fecha } from "../componentes/formato";
 
 export function Escaneos() {
@@ -38,7 +39,10 @@ export function Escaneos() {
                   <tr key={e.id}>
                     <td><Link to={`/escaneos/${e.id}`}>{e.activo.nombre}</Link></td>
                     {esAdmin && <td>{e.activo.propietario.nombre}</td>}
-                    <td><EstadoEscaneo estado={e.estado} motivo={e.motivoFallo} /></td>
+                    <td>
+                      <EstadoEscaneo estado={e.estado} motivo={e.motivoFallo} />
+                      {e.estado === "EnCurso" && <ProgresoEscaneo progreso={e.progreso} estado={e.estado} compacto />}
+                    </td>
                     <td><InsigniaPerfil perfil={e.perfil} /></td>
                     <td>{fecha(e.solicitadoEn)}</td>
                     <td>{duracion(e.iniciadoEn, e.finalizadoEn)}</td>

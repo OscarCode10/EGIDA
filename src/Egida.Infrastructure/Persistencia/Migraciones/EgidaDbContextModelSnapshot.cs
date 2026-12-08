@@ -208,6 +208,25 @@ namespace Egida.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("character varying(20)")
                         .HasColumnName("estado");
 
+                    b.Property<string>("FaseActual")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("fase_actual");
+
+                    b.Property<string>("FaseFallo")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("fase_fallo");
+
+                    b.Property<DateTimeOffset?>("FaseIniciadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fase_iniciada_en");
+
+                    b.Property<string>("FasesOmitidas")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("fases_omitidas");
+
                     b.Property<DateTimeOffset?>("FinalizadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finalizado_en");
@@ -227,6 +246,14 @@ namespace Egida.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("character varying(20)")
                         .HasColumnName("perfil");
 
+                    b.Property<int?>("ProgresoFase")
+                        .HasColumnType("integer")
+                        .HasColumnName("progreso_fase");
+
+                    b.Property<int>("ProgresoGlobal")
+                        .HasColumnType("integer")
+                        .HasColumnName("progreso_global");
+
                     b.Property<DateTimeOffset>("SolicitadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("solicitado_en");
@@ -238,6 +265,10 @@ namespace Egida.Infrastructure.Persistencia.Migraciones
                     b.Property<int>("TotalHallazgos")
                         .HasColumnType("integer")
                         .HasColumnName("total_hallazgos");
+
+                    b.Property<int?>("UrlsDescubiertas")
+                        .HasColumnType("integer")
+                        .HasColumnName("urls_descubiertas");
 
                     b.HasKey("Id")
                         .HasName("pk_escaneos");

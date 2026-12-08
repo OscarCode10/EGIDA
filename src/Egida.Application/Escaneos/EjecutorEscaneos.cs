@@ -43,13 +43,20 @@ public sealed class EjecutorEscaneos(
             return;
         }
 
+        // Progreso por fases: plan según objetivo y perfil (fases omitidas y pesos) y reportador con throttling.
+        var perfil = opciones.Value.Perfil(escaneo.Perfil);
+        var plan = PlanFases.Crear(objetivo, perfil);
+        escaneo.PlanificarFases(plan.Omitidas);
+        var progreso = new ReportadorProgresoEscaneo(db, escaneo, activo.PropietarioId, plan, eventos, reloj, log);
+        await progreso.ForzarAsync(FaseEscaneo.Preparacion, 0, ct);
+
         IReadOnlyList<DatosHallazgo> datos;
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limite.CancelAfter(TimeSpan.FromMinutes(opciones.Value.Perfil(escaneo.Perfil).TiempoMaximoMinutos));
+        limite.CancelAfter(TimeSpan.FromMinutes(perfil.TiempoMaximoMinutos));
         try
         {
             log.LogInformation("Escaneando {Url} (escaneo {Id}, perfil {Perfil})", activo.Url, escaneo.Id, escaneo.Perfil);
-            datos = await escaner.EscanearAsync(objetivo, activo.Url, limite.Token);
+            datos = await escaner.EscanearAsync(objetivo, activo.Url, progreso, limite.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -76,19 +83,22 @@ public sealed class EjecutorEscaneos(
                 log.LogWarning("Hallazgo descartado ({Motivo}): {Nombre}", ex.Message, d.Nombre);
             }
         }
+        await progreso.ReportarAsync(FaseEscaneo.Normalizacion, 100, ct: ct);
         db.Hallazgos.AddRange(hallazgos);
         await db.SaveChangesAsync(ct);
 
-        // IA (FR-022/FR-024): nunca bloquea el flujo.
+        // IA (FR-022/FR-024): nunca bloquea el flujo. La fase se publica sin esperar el throttling.
+        await progreso.ForzarAsync(FaseEscaneo.AnalisisIA, 0, ct);
         var (analizados, pendientes) = await analisisIA.AnalizarAsync(escaneo.Id, hallazgos, ct);
 
         escaneo.Terminar(hallazgos.Count, reloj.Ahora);
         var alerta = await alertas.CrearSiCorrespondeAsync(escaneo, activo, hallazgos, ct);
         await db.SaveChangesAsync(ct);
 
-        log.LogInformation("Escaneo {Id} terminado: {Total} hallazgos, {Altas} altos", escaneo.Id, hallazgos.Count,
-            hallazgos.Count(h => h.Severidad == Severidad.Alta));
-        await PublicarEstadoAsync(escaneo, activo, ct);
+        var altas = hallazgos.Count(h => h.Severidad == Severidad.Alta);
+        log.LogInformation("Escaneo {Id} terminado: {Total} hallazgos, {Altas} altos; {Eventos} eventos de progreso",
+            escaneo.Id, hallazgos.Count, altas, progreso.Publicados);
+        await PublicarEstadoAsync(escaneo, activo, ct, altas);
         await eventos.PublicarAsync(TiposEvento.HallazgosAnalizados, activo.PropietarioId,
             new { escaneoId = escaneo.Id, analizados, pendientes }, ct);
         if (alerta is not null)
@@ -98,12 +108,26 @@ public sealed class EjecutorEscaneos(
 
     private async Task FallarAsync(Escaneo escaneo, Activo activo, string motivo, CancellationToken ct)
     {
-        escaneo.Fallar(motivo, reloj.Ahora);
+        escaneo.Fallar(MotivoConFase(motivo, escaneo.FaseActual), reloj.Ahora);
         await db.SaveChangesAsync(ct);
         await PublicarEstadoAsync(escaneo, activo, ct);
     }
 
-    private Task PublicarEstadoAsync(Escaneo e, Activo a, CancellationToken ct) =>
+    /// <summary>Motivo legible con la fase en la que falló: "Tiempo excedido (fase: Escaneo activo)".</summary>
+    public static string MotivoConFase(string motivo, FaseEscaneo? fase)
+    {
+        if (fase is not { } f) return motivo;
+        var sufijo = $" (fase: {FasesEscaneo.Etiqueta(f)})";
+        var maximo = 500 - sufijo.Length;
+        return (motivo.Length <= maximo ? motivo : motivo[..maximo]) + sufijo;
+    }
+
+    private Task PublicarEstadoAsync(Escaneo e, Activo a, CancellationToken ct, int totalAltas = 0) =>
         eventos.PublicarAsync(TiposEvento.EscaneoActualizado, a.PropietarioId,
-            new { escaneoId = e.Id, activoId = a.Id, estado = e.Estado.ToString(), motivoFallo = e.MotivoFallo, totalHallazgos = e.TotalHallazgos }, ct);
+            new
+            {
+                escaneoId = e.Id, activoId = a.Id, activo = a.Nombre, estado = e.Estado.ToString(),
+                motivoFallo = e.MotivoFallo, totalHallazgos = e.TotalHallazgos, totalAltas,
+                faseFallo = e.FaseFallo?.ToString(),
+            }, ct);
 }

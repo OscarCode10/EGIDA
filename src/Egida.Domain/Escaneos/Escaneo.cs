@@ -40,6 +40,17 @@ public class Escaneo
     public string? MotivoFallo { get; private set; }
     public int TotalHallazgos { get; private set; }
 
+    // Progreso por fases (lo escribe el Worker mientras el escaneo está EnCurso).
+    public FaseEscaneo? FaseActual { get; private set; }
+    public int? ProgresoFase { get; private set; }
+    public int ProgresoGlobal { get; private set; }
+    public int? UrlsDescubiertas { get; private set; }
+    public DateTimeOffset? FaseIniciadaEn { get; private set; }
+    public FaseEscaneo? FaseFallo { get; private set; }
+
+    /// <summary>Fases que no aplican a este escaneo (<see cref="FasesEscaneo.Serializar"/>); null si no se planificó.</summary>
+    public string? FasesOmitidas { get; private set; }
+
     private Escaneo() { }
 
     public Escaneo(Guid activoId, Guid solicitadoPorId, DateTimeOffset ahora, PerfilEscaneo perfil = PerfilEscaneo.Rapido)
@@ -72,6 +83,9 @@ public class Escaneo
         Estado = EstadoEscaneo.Terminado;
         TotalHallazgos = totalHallazgos;
         FinalizadoEn = ahora;
+        FaseActual = null;
+        ProgresoFase = null;
+        ProgresoGlobal = 100;
     }
 
     public void Fallar(string motivo, DateTimeOffset ahora)
@@ -83,5 +97,59 @@ public class Escaneo
         Estado = EstadoEscaneo.Fallido;
         MotivoFallo = motivo.Length <= 500 ? motivo : motivo[..500];
         FinalizadoEn = ahora;
+        FaseFallo = FaseActual;
+        FaseActual = null;
+        ProgresoFase = null;
+    }
+
+    /// <summary>Fija las fases que no aplican (sin login configurado, sin spider AJAX o sin escaneo activo).</summary>
+    public void PlanificarFases(IEnumerable<FaseEscaneo> omitidas)
+    {
+        if (Estado != EstadoEscaneo.EnCurso)
+            throw new ExcepcionDominio("transicion_invalida", $"No se pueden planificar fases en estado {Estado}.");
+        FasesOmitidas = FasesEscaneo.Serializar(omitidas.Where(FasesEscaneo.EsOpcional));
+    }
+
+    /// <summary>
+    /// Registra el avance (solo EnCurso). Las fases avanzan en orden, nunca retroceden ni entran en una omitida;
+    /// el progreso global es monótono y llega a 100 solo al terminar. Devuelve true si algo cambió.
+    /// </summary>
+    public bool RegistrarProgreso(FaseEscaneo fase, int? progresoFase, int progresoGlobal, int? urlsDescubiertas,
+        DateTimeOffset ahora)
+    {
+        if (Estado != EstadoEscaneo.EnCurso)
+            throw new ExcepcionDominio("transicion_invalida", $"No se registra progreso en estado {Estado}.");
+        if (!Enum.IsDefined(fase))
+            throw new ExcepcionDominio("validacion", "Fase de escaneo no válida.");
+        if (FaseActual is { } actual && fase < actual)
+            throw new ExcepcionDominio("transicion_invalida", $"La fase {fase} es anterior a la actual ({actual}).");
+        if (FasesEscaneo.Leer(FasesOmitidas).Contains(fase))
+            throw new ExcepcionDominio("transicion_invalida", $"La fase {fase} está omitida en este escaneo.");
+
+        var cambio = false;
+        if (FaseActual != fase)
+        {
+            FaseActual = fase;
+            FaseIniciadaEn = ahora;
+            cambio = true;
+        }
+        int? pf = progresoFase is { } p ? Math.Clamp(p, 0, 100) : null;
+        if (pf != ProgresoFase)
+        {
+            ProgresoFase = pf;
+            cambio = true;
+        }
+        var global = Math.Max(ProgresoGlobal, Math.Clamp(progresoGlobal, 0, 99));
+        if (global != ProgresoGlobal)
+        {
+            ProgresoGlobal = global;
+            cambio = true;
+        }
+        if (urlsDescubiertas is { } u && u > (UrlsDescubiertas ?? -1) && u >= 0)
+        {
+            UrlsDescubiertas = u;
+            cambio = true;
+        }
+        return cambio;
     }
 }

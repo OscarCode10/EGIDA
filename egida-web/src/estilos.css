@@ -214,3 +214,25 @@ input:focus, select:focus { outline: 2px solid #93c5fd; border-color: var(--prim
 .datos-config dd { margin: 0; }
 .si { color: var(--ok); font-weight: 600; }
 .no { color: var(--tenue); }
+
+/* Progreso por fases del escaneo */
+.progreso-escaneo { display: flex; flex-direction: column; gap: .4rem; }
+.progreso-escaneo.compacto { gap: .25rem; min-width: 180px; margin-top: .35rem; }
+.progreso-cabecera { display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.progreso-escaneo.compacto .progreso-cabecera strong { font-size: .85rem; }
+.progreso-barra { height: 8px; border-radius: 999px; background: var(--borde); overflow: hidden; }
+.progreso-relleno { height: 100%; background: var(--primario); border-radius: 999px; transition: width .6s ease; }
+.fases { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: 0; padding: 0; font-size: .78rem; }
+.fase { display: inline-flex; align-items: center; gap: .3rem; color: var(--tenue); }
+.fase-punto { width: 9px; height: 9px; border-radius: 50%; border: 2px solid #cbd5e1; background: var(--superficie); flex: none; }
+.fase-completada .fase-punto { background: var(--ok); border-color: var(--ok); }
+.fase-en_curso { color: var(--primario); font-weight: 600; }
+.fase-en_curso .fase-punto { border-color: var(--primario); background: #dbeafe; animation: latido 1.2s ease-in-out infinite; }
+.fase-omitida { text-decoration: line-through; opacity: .6; }
+.fase-omitida .fase-punto { border-style: dashed; }
+.fase-fallida { color: var(--alta); font-weight: 600; }
+.fase-fallida .fase-punto { background: var(--alta); border-color: var(--alta); }
+.progreso-escaneo.compacto .fases { gap: .2rem; }
+.progreso-escaneo.compacto .fase-texto { display: none; }
+@keyframes latido { 50% { transform: scale(1.3); } }
+@media (prefers-reduced-motion: reduce) { .fase-en_curso .fase-punto, .progreso-relleno { animation: none; transition: none; } }

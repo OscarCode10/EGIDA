@@ -118,7 +118,8 @@ public sealed class ColaEscaneosPostgres(NpgsqlDataSource fuente) : IColaEscaneo
     public async Task<IReadOnlyList<Guid>> MarcarInterrumpidosAsync(CancellationToken ct)
     {
         await using var cmd = fuente.CreateCommand("""
-            UPDATE escaneos SET estado = 'Fallido', motivo_fallo = 'Interrumpido', finalizado_en = now()
+            UPDATE escaneos SET estado = 'Fallido', motivo_fallo = 'Interrumpido', finalizado_en = now(),
+                fase_fallo = fase_actual, fase_actual = NULL, progreso_fase = NULL
             WHERE estado = 'EnCurso' RETURNING id
             """);
         return await LeerIdsAsync(cmd, ct);
