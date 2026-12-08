@@ -224,6 +224,7 @@ public class ReportadorProgresoEscaneoTests
         public DbSet<Hallazgo> Hallazgos => db.Hallazgos;
         public DbSet<Alerta> Alertas => db.Alertas;
         public DbSet<RegistroAuditoria> RegistrosAuditoria => db.RegistrosAuditoria;
+        public Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade Database => db.Database;
 
         public Task<int> SaveChangesAsync(CancellationToken ct = default) =>
             throw new DbUpdateException("conexión perdida");

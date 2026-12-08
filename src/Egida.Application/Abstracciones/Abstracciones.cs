@@ -26,6 +26,9 @@ public interface IEgidaDbContext
     DbSet<Alerta> Alertas { get; }
     DbSet<RegistroAuditoria> RegistrosAuditoria { get; }
     Task<int> SaveChangesAsync(CancellationToken ct = default);
+
+    /// <summary>Acceso a transacciones explícitas (p. ej. hallazgos + Terminar en un solo commit).</summary>
+    Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade Database { get; }
 }
 
 public interface IUsuarioActual

@@ -26,7 +26,10 @@ public sealed class DbPrueba(DbContextOptions<DbPrueba> o) : DbContext(o), IEgid
     }
 
     public static DbPrueba Nueva() =>
-        new(new DbContextOptionsBuilder<DbPrueba>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        new(new DbContextOptionsBuilder<DbPrueba>().UseInMemoryDatabase(Guid.NewGuid().ToString())
+            // InMemory no tiene transacciones: BeginTransaction es un no-op en vez de lanzar.
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
 }
 
 public sealed class RelojFijo : IReloj

@@ -84,6 +84,11 @@ public sealed class EjecutorEscaneos(
             }
         }
         await progreso.ReportarAsync(FaseEscaneo.Normalizacion, 100, ct: ct);
+
+        // T088: hallazgos, análisis IA, Terminar y alerta en una sola transacción. Si el Worker cae antes del
+        // commit no quedan hallazgos sueltos en un escaneo que al reiniciar pasa a Fallido "Interrumpido".
+        // Los eventos van por otra conexión (pg_notify), así que el progreso se sigue viendo en vivo.
+        await using var transaccion = await db.Database.BeginTransactionAsync(ct);
         db.Hallazgos.AddRange(hallazgos);
         await db.SaveChangesAsync(ct);
 
@@ -94,6 +99,7 @@ public sealed class EjecutorEscaneos(
         escaneo.Terminar(hallazgos.Count, reloj.Ahora);
         var alerta = await alertas.CrearSiCorrespondeAsync(escaneo, activo, hallazgos, ct);
         await db.SaveChangesAsync(ct);
+        await transaccion.CommitAsync(ct);
 
         var altas = hallazgos.Count(h => h.Severidad == Severidad.Alta);
         log.LogInformation("Escaneo {Id} terminado: {Total} hallazgos, {Altas} altos; {Eventos} eventos de progreso",
