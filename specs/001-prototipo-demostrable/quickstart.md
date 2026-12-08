@@ -95,6 +95,27 @@ cd ..
 
 **Esperado**: todo en verde. `Egida.Api.Tests` incluye el aislamiento entre clientes (SC-008) con un segundo cliente de prueba creado por la propia prueba.
 
+## Resultados de la validación (2026-12-07)
+
+Rama `dev`, perfil Rápido, objetivo `http://juice-shop:3000`, Docker Desktop (WSL 2). Los escenarios se ejecutaron por la API REST con un script cronometrado. Falta repetir en el navegador lo puramente visual: los escenarios 1, 3, 12 y 13, y la actualización sin recargar (SignalR).
+
+| Escenario | Resultado | Desviación |
+|---|---|---|
+| 2 Contraseña errónea | 401 | — |
+| 4 URL fuera de la lista blanca | 400, rechazada | — |
+| 6–7 Lanzar y relanzar | 202 "Pendiente"; el segundo intento da 409 | — |
+| 8 Terminar | Terminado en 81–88 s (5 escaneos) con 1 hallazgo Alto (SQL Injection) | — |
+| 9 Hallazgos | 28–35 por escaneo; 0 sin severidad, categoría OWASP o URL | — |
+| 10 Orden por Prioridad IA | Alta → Media → Baja | — |
+| 11 Correo | La alerta pasa a "Enviado" | Se usa el SMTP real del `.env`, no Mailpit |
+| 14–15 Admin | Ve el activo del cliente; su escaneo termina en 81 s y genera una segunda alerta enviada | — |
+| Guion 2–15 completo | **166 s** (< 5 min, SC-001) | — |
+| Degradación de la IA | Con `egida-ia` detenido el escaneo termina en 103 s con 28 hallazgos "pendientes"; 5 s después de `start` quedan todos "Analizado" (≤ 60 s, FR-025) | — |
+| Reinicio del Worker | "Fallido – Interrumpido", con la fase en curso (Spider) guardada; el siguiente escaneo termina en 81 s | — |
+| Progreso por fases | Las 9 fases avanzan en orden y el progreso global llega a 100 % | — |
+
+**Memoria (T142, `docker stats` cada 3 s durante un escaneo)**: pico total de unos 3,2 GiB, con ZAP en 2,29 GiB (límite `mem_limit: 2560m`), Juice Shop en 562 MiB, IA en 302 MiB y API y Worker en unos 108 MiB cada uno. El total queda dentro de 6 GB. ZAP supera la meta inicial de 1,5 GB: es una desviación aceptada, porque el spider AJAX con navegador headless no cabe en 1,5 GB (ver `research.md` R1). El perfil Completo usa un segundo ZAP solo si se activa el profile `completo`.
+
 ## Apagar
 
 ```powershell

@@ -53,6 +53,7 @@ Cada decisión sigue el formato: Decisión / Justificación / Alternativas consi
 - **Justificación**: cumple el principio III (ningún hallazgo sin severidad ni OWASP) con una regla documentada y comprobable con pruebas unitarias. La versión 2025 es la vigente para la tesis.
 - **Alternativas**: usar OWASP 2021 (más antigua; se rechaza) o mapear solo por CWE (algunas alertas pasivas no traen CWE).
 - **Verificación pendiente**: confirmar en la Fase C que la versión de `zap-stable` descargada trae las etiquetas 2025. Si no, se activa la tabla 2021 → 2025.
+- **Verificado (2026-12-07, ZAP 2.17.0, escaneo Rápido de Juice Shop)**: ZAP trae etiquetas `OWASP_2025_Axx` (vistas A01, A02 y A05). De 561 alertas, 149 no las traen; son las informativas "Authentication Request Identified", "Session Management Response Identified" y "Modern Web Application". De los 32 hallazgos guardados, 28 tienen la categoría por etiqueta 2025 (`EtiquetaZap2025`) y 4 por la regla por defecto (`PorDefecto`); el 100 % tiene severidad y categoría (SC-003). La tabla 2021 → 2025 se mantiene como respaldo.
 
 ## R4. Cola de escaneos sin Hangfire
 
